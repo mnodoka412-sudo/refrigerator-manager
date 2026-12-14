@@ -12,15 +12,17 @@
   <div class="app-shell">
     <!-- ヘッダー -->
     <header class="app-header">
-      <div>
-        <h1 class="app-title">🧊 冷蔵庫ストック</h1>
-        <p id="syncStatus" class="app-subtitle">オフライン保存（未ログイン）</p>
-      </div>
-      <div class="header-actions">
-        <button id="authBtn" class="btn-outline" type="button">Googleログイン</button>
-        <button id="quickAddBtn" class="btn-primary" type="button">＋ 追加</button>
-      </div>
-    </header>
+  <div>
+    <h1 class="app-title">🧊 冷蔵庫ストック</h1>
+    <p id="syncStatus" class="app-subtitle">未ログイン（この端末に保存）</p>
+  </div>
+  <div class="header-actions">
+    <button id="authBtn" class="btn-outline" type="button">Googleログイン</button>
+    <button id="quickAddBtn" class="btn-primary" type="button">＋ 追加</button>
+  </div>
+</header>
+
+
 
     <!-- 期限アラートバナー（外枠） -->
     <section id="alertBanner" class="alert-banner" aria-live="polite">
