@@ -600,19 +600,33 @@ function stopBarcodeScanner() {
 }
 
 function handleDetectedJan(jan) {
+  const cleanJan = String(jan || "").trim();
+  if (!cleanJan) return;
+
   stopBarcodeScanner();
   const { janMaster } = getState();
-  document.getElementById("itemJan").value = jan;
-  document.getElementById("manualJanInput").value = jan;
+  const janHiddenInput = document.getElementById("itemJan");
+  const manualInput = document.getElementById("manualJanInput");
   const nameInput = document.getElementById("itemName");
+  const statusEl = document.getElementById("barcodeStatus");
 
-  if (janMaster[jan]) {
-    nameInput.value = janMaster[jan];
-    document.getElementById("barcodeStatus").textContent = `登録済み商品「${janMaster[jan]}」を検出しました！`;
+  if (janHiddenInput) janHiddenInput.value = cleanJan;
+  if (manualInput) manualInput.value = cleanJan;
+
+  if (janMaster && janMaster[cleanJan]) {
+    const registeredName = janMaster[cleanJan];
+    if (nameInput) nameInput.value = registeredName;
+    if (statusEl) {
+      statusEl.textContent = `✅ 登録済み「${registeredName}」(${cleanJan}) を反映しました。「冷蔵庫に追加する」を押すと登録されます。`;
+    }
   } else {
-    nameInput.value = "";
-    nameInput.focus();
-    document.getElementById("barcodeStatus").textContent = `未登録コード (${jan}) です。下の商品名を入力して登録してください。`;
+    if (nameInput) {
+      nameInput.value = "";
+      nameInput.focus();
+    }
+    if (statusEl) {
+      statusEl.textContent = `🆕 新しいコード (${cleanJan}) です。商品名を入力して追加すると次回から自動反映されます。`;
+    }
   }
 }
 
@@ -625,6 +639,14 @@ document.getElementById("lookupJanBtn").addEventListener("click", () => {
   const jan = document.getElementById("manualJanInput").value.trim();
   if (!jan) return;
   handleDetectedJan(jan);
+});
+
+document.getElementById("manualJanInput")?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    const jan = e.target.value.trim();
+    if (jan) handleDetectedJan(jan);
+  }
 });
 
 function escapeHtml(str) {
