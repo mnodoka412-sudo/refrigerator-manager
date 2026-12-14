@@ -9,33 +9,84 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <!-- サイドバー背景オーバーレイ -->
+  <div id="sidebarOverlay" class="sidebar-overlay"></div>
+
+  <!-- スライドイン・サイドバー -->
+  <aside id="sidebar" class="sidebar" aria-label="メニュー">
+    <div class="sidebar-header">
+      <h2>🧊 メニュー</h2>
+      <button id="closeSidebarBtn" class="close-sidebar-btn" type="button" aria-label="閉じる">×</button>
+    </div>
+    <nav class="sidebar-nav">
+      <button class="sidebar-nav-btn active" data-target="viewHome" type="button">🏠 ホーム</button>
+      <button class="sidebar-nav-btn" data-target="viewStock" type="button">🧊 冷蔵庫の中身</button>
+      <button class="sidebar-nav-btn" data-target="viewShopping" type="button">🛒 買い物リスト</button>
+      <button class="sidebar-nav-btn" data-target="viewAdd" type="button">➕ 商品を追加</button>
+    </nav>
+    <div class="sidebar-footer">
+      <small id="sidebarSyncInfo">オフライン保存対応</small>
+    </div>
+  </aside>
+
   <div class="app-shell">
     <!-- ヘッダー -->
     <header class="app-header">
-  <div>
-    <h1 class="app-title">🧊 冷蔵庫ストック</h1>
-    <p id="syncStatus" class="app-subtitle">未ログイン（この端末に保存）</p>
-  </div>
-  <div class="header-actions">
-    <button id="authBtn" class="btn-outline" type="button">Googleログイン</button>
-    <button id="quickAddBtn" class="btn-primary" type="button">＋ 追加</button>
-  </div>
-</header>
+      <div class="header-left">
+        <button id="openSidebarBtn" class="hamburger-btn" type="button" aria-label="メニューを開く">☰</button>
+        <div>
+          <h1 class="app-title">冷蔵庫ストック</h1>
+          <p id="syncStatus" class="app-subtitle">未ログイン（この端末に保存）</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="authBtn" class="btn-outline" type="button">Googleログイン</button>
+      </div>
+    </header>
 
-
-
-    <!-- 期限アラートバナー（外枠） -->
-    <section id="alertBanner" class="alert-banner" aria-live="polite">
+    <!-- メッセージ通知バー -->
+    <section id="alertBanner" class="alert-banner" aria-live="polite" style="display: none;">
       <span class="alert-icon">🔔</span>
-      <span id="alertText">期限が近い食品・切れそうな食品のお知らせエリア</span>
+      <span id="alertText"></span>
     </section>
 
-    <!-- メイン表示エリア -->
+    <!-- メインコンテンツ -->
     <main class="main-content">
-      <!-- タブ1：冷蔵庫の中身 -->
-      <section id="viewStock" class="view-section active">
+      <!-- ==================== 0. ホーム画面 ==================== -->
+      <section id="viewHome" class="view-section active">
+        <!-- クイック追加アクション -->
+        <div class="home-action-grid">
+          <button id="homeBarcodeBtn" class="home-action-card barcode" type="button">
+            <span class="action-icon">📷</span>
+            <strong>バーコードで追加</strong>
+            <small>カメラでスキャンして登録</small>
+          </button>
+
+          <button id="homeManualBtn" class="home-action-card manual" type="button">
+            <span class="action-icon">✍️</span>
+            <strong>手動で追加</strong>
+            <small>商品名や定番リストから登録</small>
+          </button>
+        </div>
+
+        <!-- 期限が切れそうなもの -->
+        <div class="home-card">
+          <div class="section-head">
+            <h2>⏰ 期限が切れそうなもの</h2>
+            <button id="goStockFromHomeBtn" class="link-btn" type="button">冷蔵庫をすべて見る →</button>
+          </div>
+          <div id="expiringList" class="card-list">
+            <div class="empty-placeholder">
+              期限が近い食品はありません。安心です！
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 1. 冷蔵庫の中身 ==================== -->
+      <section id="viewStock" class="view-section">
         <div class="section-head">
-          <h2>冷蔵庫の中身</h2>
+          <h2>🧊 冷蔵庫の中身</h2>
           <div class="filter-pills">
             <button class="pill active" data-filter="all" type="button">すべて</button>
             <button class="pill" data-filter="low" type="button">残りわずか</button>
@@ -45,47 +96,64 @@
 
         <div id="stockList" class="card-list">
           <div class="empty-placeholder">
-            まだ在庫がありません。「＋ 追加」から登録してみましょう。
+            まだ在庫がありません。ホームの「手動で追加」などから登録してみましょう。
           </div>
         </div>
       </section>
 
-      <!-- タブ2：次に買うもの -->
+      <!-- ==================== 2. 買い物リスト ==================== -->
       <section id="viewShopping" class="view-section">
         <div class="section-head">
-          <h2>次に買うものリスト</h2>
+          <h2>🛒 買い物リスト</h2>
         </div>
-        <div id="shoppingList" class="card-list">
+
+        <form id="shoppingForm" class="inline-add-form">
+          <input id="shoppingInput" type="text" placeholder="買うものを入力（例：たまご、醤油）" />
+          <button type="submit" class="btn-primary">追加</button>
+        </form>
+
+        <div id="shoppingList" class="card-list" style="margin-top: 12px;">
           <div class="empty-placeholder">
-            買うものリストは空です。在庫が減ったものを追加できます。
+            買うものリストは空です。
           </div>
         </div>
       </section>
 
-      <!-- タブ3：追加メニュー -->
+      <!-- ==================== 3. 商品を追加 ==================== -->
       <section id="viewAdd" class="view-section">
         <div class="section-head">
-          <h2>商品を追加</h2>
+          <h2>➕ 商品を追加</h2>
         </div>
 
-        <div class="add-method-grid">
-          <button id="btnBarcodeMode" class="method-card" type="button">
-            <span class="method-icon">📷</span>
-            <strong>バーコード読み取り</strong>
-            <small>JANコードで登録・再追加</small>
-          </button>
-
-          <button id="btnHistoryMode" class="method-card" type="button">
-            <span class="method-icon">📋</span>
-            <strong>よく買うリストから追加</strong>
-            <small>登録済み・定番食品から選択</small>
-          </button>
+        <!-- バーコード読み取りエリア -->
+        <div id="barcodeArea" class="form-card" style="display: none; margin-bottom: 14px;">
+          <div class="section-head" style="margin-bottom: 6px;">
+            <strong style="font-size: 0.92rem;">📷 バーコード読み取り</strong>
+            <button id="closeBarcodeBtn" class="btn-outline" type="button" style="padding: 4px 10px;">閉じる</button>
+          </div>
+          <div class="scanner-box">
+            <video id="barcodeVideo" playsinline muted></video>
+            <div class="scanner-guide">枠内にバーコードを合わせてください</div>
+          </div>
+          <p id="barcodeStatus" class="helper-text">カメラ準備中...</p>
+          <div class="form-row" style="margin-top: 8px;">
+            <input id="manualJanInput" type="text" inputmode="numeric" placeholder="JANコード手入力（例: 490...）" />
+            <button id="lookupJanBtn" class="btn-primary" type="button">コード検索</button>
+          </div>
         </div>
 
+        <!-- よく買う定番プリセット -->
+        <div class="preset-box">
+          <div class="preset-label">⚡ 定番・履歴からワンタップ入力</div>
+          <div id="presetChips" class="preset-chips"></div>
+        </div>
+
+        <!-- 手動追加フォーム -->
         <form id="itemForm" class="form-card">
+          <input id="itemJan" type="hidden" />
           <div class="form-group">
             <label for="itemName">商品名</label>
-            <input id="itemName" type="text" placeholder="例：牛乳、卵、鶏むね肉" />
+            <input id="itemName" type="text" placeholder="例：牛乳、卵、鶏むね肉" required />
           </div>
 
           <div class="form-row">
@@ -94,7 +162,6 @@
               <select id="itemStatus">
                 <option value="plenty">十分ある</option>
                 <option value="low">残りわずか</option>
-                <option value="empty">なし（買うものへ）</option>
               </select>
             </div>
 
@@ -104,7 +171,9 @@
             </div>
           </div>
 
-          <button type="submit" class="btn-submit">リストに追加する</button>
+          <p class="helper-text">※ 期限が空欄の場合、食品に応じた目安期限が自動でセットされます。</p>
+
+          <button type="submit" class="btn-submit">冷蔵庫に追加する</button>
         </form>
       </section>
     </main>
@@ -113,22 +182,6 @@
     <footer class="ad-placeholder" aria-label="広告枠">
       <span>広告スペース（将来設置予定）</span>
     </footer>
-
-    <!-- 下部ナビゲーション -->
-    <nav class="bottom-nav">
-      <button class="nav-btn active" data-target="viewStock" type="button">
-        <span>🧊</span>
-        <small>冷蔵庫</small>
-      </button>
-      <button class="nav-btn" data-target="viewShopping" type="button">
-        <span>🛒</span>
-        <small>買うもの</small>
-      </button>
-      <button class="nav-btn" data-target="viewAdd" type="button">
-        <span>➕</span>
-        <small>追加</small>
-      </button>
-    </nav>
   </div>
 
   <script type="module" src="script.js"></script>

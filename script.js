@@ -37,6 +37,9 @@ const db = initializeFirestore(app, {
 });
 
 let currentUser = null;
+let currentFilter = "all";
+let barcodeStream = null;
+let barcodeTimer = null;
 
 // Service Worker登録
 if ("serviceWorker" in navigator) {
@@ -47,198 +50,590 @@ if ("serviceWorker" in navigator) {
   });
 }
 
-// 画面要素
-const authBtn = document.getElementById("authBtn");
-const syncStatus = document.getElementById("syncStatus");
-const alertText = document.getElementById("alertText");
-const navButtons = document.querySelectorAll(".nav-btn");
-const views = document.querySelectorAll(".view-section");
-const quickAddBtn = document.getElementById("quickAddBtn");
-const filterPills = document.querySelectorAll(".pill");
-const itemForm = document.getElementById("itemForm");
+// 初期の目安期限マスタ（日数）
+const DEFAULT_EXPIRY_DAYS = {
+  "牛乳": 7,
+  "卵": 14,
+  "鶏むね肉": 3,
+  "豚こま切れ": 3,
+  "納豆": 7,
+  "豆腐": 5,
+  "キャベツ": 7,
+  "レタス": 5,
+  "トマト": 5,
+  "食パン": 4,
+  "ヨーグルト": 10
+};
 
-// 冷蔵庫アプリ用データの読み書きヘルパー
-function getLocalFridgeState() {
+// データ読み書き
+function getState() {
   return {
     fridgeItems: JSON.parse(localStorage.getItem("fridgeItems")) || [],
     shoppingItems: JSON.parse(localStorage.getItem("shoppingItems")) || [],
-    customExpiryMaster: JSON.parse(localStorage.getItem("customExpiryMaster")) || {}
+    customExpiryMaster: JSON.parse(localStorage.getItem("customExpiryMaster")) || {},
+    janMaster: JSON.parse(localStorage.getItem("janMaster")) || {}
   };
 }
 
-function saveLocalFridgeState(state) {
-  if (!state) return;
-  if (Array.isArray(state.fridgeItems)) {
-    localStorage.setItem("fridgeItems", JSON.stringify(state.fridgeItems));
-  }
-  if (Array.isArray(state.shoppingItems)) {
-    localStorage.setItem("shoppingItems", JSON.stringify(state.shoppingItems));
-  }
-  if (state.customExpiryMaster && typeof state.customExpiryMaster === "object") {
-    localStorage.setItem("customExpiryMaster", JSON.stringify(state.customExpiryMaster));
-  }
+function saveState(state) {
+  localStorage.setItem("fridgeItems", JSON.stringify(state.fridgeItems || []));
+  localStorage.setItem("shoppingItems", JSON.stringify(state.shoppingItems || []));
+  localStorage.setItem("customExpiryMaster", JSON.stringify(state.customExpiryMaster || {}));
+  localStorage.setItem("janMaster", JSON.stringify(state.janMaster || {}));
 }
 
-// クラウドへ保存
-async function saveFridgeDataToCloud() {
+async function syncToCloud() {
   if (!currentUser) return;
-  const state = getLocalFridgeState();
+  const state = getState();
   try {
     await setDoc(
       doc(db, "users", currentUser.uid),
-      {
-        ...state,
-        updatedAt: serverTimestamp()
-      },
+      { ...state, updatedAt: serverTimestamp() },
       { merge: true }
     );
   } catch (err) {
-    console.warn("クラウド保存保留（オフライン等の可能性）:", err);
+    console.warn("クラウド保存保留:", err);
   }
 }
 
-// クラウドから読み込み
-async function loadFridgeDataFromCloud(uid) {
+async function loadFromCloud(uid) {
   try {
     const snap = await getDoc(doc(db, "users", uid));
     if (snap.exists()) {
-      const cloudData = snap.data();
-      saveLocalFridgeState(cloudData);
+      const data = snap.data();
+      saveState({
+        fridgeItems: data.fridgeItems || [],
+        shoppingItems: data.shoppingItems || [],
+        customExpiryMaster: data.customExpiryMaster || {},
+        janMaster: data.janMaster || {}
+      });
+      renderAll();
     } else {
-      await saveFridgeDataToCloud();
+      await syncToCloud();
     }
   } catch (err) {
     console.warn("クラウド読み込みエラー:", err);
   }
 }
 
-function updateStatusText() {
-  const online = navigator.onLine;
-  if (!syncStatus) return;
-  if (currentUser) {
-    syncStatus.textContent = online
-      ? `同期中: ${currentUser.displayName || "ログイン済み"}`
-      : "オフライン中（復帰時に自動同期）";
-  } else {
-    syncStatus.textContent = online
-      ? "未ログイン（この端末に保存）"
-      : "オフライン中（この端末に保存）";
-  }
+// UI参照
+const sidebar = document.getElementById("sidebar");
+const sidebarOverlay = document.getElementById("sidebarOverlay");
+const openSidebarBtn = document.getElementById("openSidebarBtn");
+const closeSidebarBtn = document.getElementById("closeSidebarBtn");
+const sidebarNavBtns = document.querySelectorAll(".sidebar-nav-btn");
+const views = document.querySelectorAll(".view-section");
+
+const authBtn = document.getElementById("authBtn");
+const syncStatus = document.getElementById("syncStatus");
+const sidebarSyncInfo = document.getElementById("sidebarSyncInfo");
+const alertBanner = document.getElementById("alertBanner");
+const alertText = document.getElementById("alertText");
+
+function showNotice(msg) {
+  alertText.textContent = msg;
+  alertBanner.style.display = "flex";
+  clearTimeout(showNotice._timer);
+  showNotice._timer = setTimeout(() => {
+    alertBanner.style.display = "none";
+  }, 4000);
 }
 
-// リダイレクト復帰時の結果確認
-getRedirectResult(auth)
-  .then(async (result) => {
-    if (result && result.user) {
-      currentUser = result.user;
-      await loadFridgeDataFromCloud(result.user.uid);
-      updateStatusText();
-    }
-  })
-  .catch((err) => {
-    console.error("リダイレクトログインエラー:", err);
-  });
-
-// ログイン状態の監視
-onAuthStateChanged(auth, async (user) => {
-  currentUser = user;
-  if (authBtn) {
-    authBtn.textContent = user ? "ログアウト" : "Googleログイン";
-  }
-  if (user) {
-    await loadFridgeDataFromCloud(user.uid);
-  }
-  updateStatusText();
-});
-
-// ログイン / ログアウトボタン
-if (authBtn) {
-  authBtn.addEventListener("click", async () => {
-    try {
-      if (currentUser) {
-        await signOut(auth);
-        if (alertText) alertText.textContent = "ログアウトしました。";
-      } else {
-        const provider = new GoogleAuthProvider();
-        provider.setCustomParameters({ prompt: "select_account" });
-        try {
-          await signInWithPopup(auth, provider);
-        } catch (popupErr) {
-          if (popupErr.code === "auth/popup-blocked") {
-            await signInWithRedirect(auth, provider);
-          } else {
-            throw popupErr;
-          }
-        }
-      }
-    } catch (err) {
-      console.error("認証エラー:", err);
-      if (alertText) alertText.textContent = "ログイン処理でエラーが発生しました。";
-    }
-  });
+// サイドバー開閉
+function openSidebar() {
+  sidebar.classList.add("active");
+  sidebarOverlay.classList.add("active");
 }
 
-// オンライン・オフライン復帰時のイベント
-window.addEventListener("online", async () => {
-  updateStatusText();
-  if (currentUser) {
-    await loadFridgeDataFromCloud(currentUser.uid);
-    if (alertText) alertText.textContent = "オンラインに復帰し、データを同期しました。";
-  }
-});
+function closeSidebar() {
+  sidebar.classList.remove("active");
+  sidebarOverlay.classList.remove("active");
+}
 
-window.addEventListener("offline", () => {
-  updateStatusText();
-});
+openSidebarBtn.addEventListener("click", openSidebar);
+closeSidebarBtn.addEventListener("click", closeSidebar);
+sidebarOverlay.addEventListener("click", closeSidebar);
 
-// 画面切り替え（外枠ロジック）
 function switchView(targetId) {
-  views.forEach((view) => {
-    view.classList.toggle("active", view.id === targetId);
-  });
-  navButtons.forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.target === targetId);
-  });
+  if (targetId !== "viewAdd") stopBarcodeScanner();
+  views.forEach((v) => v.classList.toggle("active", v.id === targetId));
+  sidebarNavBtns.forEach((b) => b.classList.toggle("active", b.dataset.target === targetId));
+  closeSidebar();
 }
 
-navButtons.forEach((btn) => {
+sidebarNavBtns.forEach((btn) => {
   btn.addEventListener("click", () => switchView(btn.dataset.target));
 });
 
-if (quickAddBtn) {
-  quickAddBtn.addEventListener("click", () => {
-    switchView("viewAdd");
-    const nameInput = document.getElementById("itemName");
-    if (nameInput) nameInput.focus();
+// 認証状態表示
+function updateStatusText() {
+  const online = navigator.onLine;
+  if (currentUser) {
+    const label = online ? `同期中: ${currentUser.displayName || "ログイン済み"}` : "オフライン中（復帰時に同期）";
+    syncStatus.textContent = label;
+    sidebarSyncInfo.textContent = label;
+  } else {
+    const label = online ? "未ログイン（この端末に保存）" : "オフライン中（この端末に保存）";
+    syncStatus.textContent = label;
+    sidebarSyncInfo.textContent = label;
+  }
+}
+
+getRedirectResult(auth)
+  .then(async (res) => {
+    if (res && res.user) {
+      currentUser = res.user;
+      await loadFromCloud(res.user.uid);
+      updateStatusText();
+    }
+  })
+  .catch((err) => console.error(err));
+
+onAuthStateChanged(auth, async (user) => {
+  currentUser = user;
+  authBtn.textContent = user ? "ログアウト" : "Googleログイン";
+  if (user) {
+    await loadFromCloud(user.uid);
+  }
+  updateStatusText();
+});
+
+authBtn.addEventListener("click", async () => {
+  try {
+    if (currentUser) {
+      await signOut(auth);
+      showNotice("ログアウトしました。");
+    } else {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      try {
+        await signInWithPopup(auth, provider);
+      } catch (e) {
+        if (e.code === "auth/popup-blocked") {
+          await signInWithRedirect(auth, provider);
+        } else {
+          throw e;
+        }
+      }
+    }
+  } catch (err) {
+    console.error("認証エラー:", err);
+    showNotice("ログインに失敗しました。設定やブラウザ制限を確認してください。");
+  }
+});
+
+window.addEventListener("online", async () => {
+  updateStatusText();
+  if (currentUser) {
+    await loadFromCloud(currentUser.uid);
+    showNotice("オンラインに復帰し、同期しました。");
+  }
+});
+window.addEventListener("offline", updateStatusText);
+
+// 日付・期限ヘルパー
+function calcAutoExpiry(name, customMaster) {
+  const days = customMaster[name] ?? DEFAULT_EXPIRY_DAYS[name];
+  if (!days) return { dateStr: "", isEstimated: false };
+  const d = new Date();
+  d.setDate(d.getDate() + Number(days));
+  return { dateStr: d.toISOString().slice(0, 10), isEstimated: true };
+}
+
+function getDaysUntil(dateStr) {
+  if (!dateStr) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const target = new Date(dateStr + "T00:00:00");
+  return Math.round((target - today) / (1000 * 60 * 60 * 24));
+}
+
+function formatExpiryLabel(item) {
+  if (!item.expiry) return { text: "期限未設定", cls: "badge-expiry-ok", days: null };
+  const days = getDaysUntil(item.expiry);
+  const prefix = item.isEstimated ? "目安 " : "";
+  if (days < 0) return { text: `${prefix}${Math.abs(days)}日超過 (${item.expiry})`, cls: "badge-expiry-danger", days };
+  if (days === 0) return { text: `${prefix}今日まで (${item.expiry})`, cls: "badge-expiry-danger", days };
+  if (days <= 3) return { text: `${prefix}あと${days}日 (${item.expiry})`, cls: "badge-expiry-warn", days };
+  return { text: `${prefix}あと${days}日 (${item.expiry})`, cls: "badge-expiry-ok", days };
+}
+
+// 描画処理
+function renderExpiringHome() {
+  const container = document.getElementById("expiringList");
+  const { fridgeItems } = getState();
+  const soonItems = fridgeItems
+    .map((item) => ({ item, info: formatExpiryLabel(item) }))
+    .filter(({ info }) => info.days !== null && info.days <= 3)
+    .sort((a, b) => a.info.days - b.info.days);
+
+  if (soonItems.length === 0) {
+    container.innerHTML = `<div class="empty-placeholder">期限が近い食品（3日以内）はありません。</div>`;
+    return;
+  }
+
+  container.innerHTML = "";
+  soonItems.forEach(({ item, info }) => {
+    const card = document.createElement("div");
+    card.className = `item-card ${info.days <= 0 ? "urgent" : "soon"}`;
+    card.innerHTML = `
+      <div class="item-info">
+        <span class="item-title">${escapeHtml(item.name)}</span>
+        <div class="item-meta">
+          <span class="badge ${info.cls}">${info.text}</span>
+          <span class="badge ${item.status === "low" ? "badge-low" : "badge-plenty"}">
+            ${item.status === "low" ? "残りわずか" : "十分ある"}
+          </span>
+        </div>
+      </div>
+      <div class="item-actions">
+        <button class="mini-btn buy" type="button">🛒 買う</button>
+        <button class="mini-btn done" type="button">使い切り</button>
+      </div>
+    `;
+    card.querySelector(".buy").addEventListener("click", () => moveItemToShopping(item.id, false));
+    card.querySelector(".done").addEventListener("click", () => consumeItem(item.id));
+    container.appendChild(card);
   });
 }
 
-filterPills.forEach((pill) => {
+function renderStockList() {
+  const container = document.getElementById("stockList");
+  const { fridgeItems } = getState();
+
+  const filtered = fridgeItems.filter((item) => {
+    if (currentFilter === "low") return item.status === "low";
+    if (currentFilter === "expiring") {
+      const days = getDaysUntil(item.expiry);
+      return days !== null && days <= 3;
+    }
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    container.innerHTML = `<div class="empty-placeholder">該当する在庫がありません。</div>`;
+    return;
+  }
+
+  container.innerHTML = "";
+  filtered.forEach((item) => {
+    const info = formatExpiryLabel(item);
+    const card = document.createElement("div");
+    card.className = `item-card ${info.days !== null && info.days <= 0 ? "urgent" : info.days !== null && info.days <= 3 ? "soon" : ""}`;
+    card.innerHTML = `
+      <div class="item-info">
+        <span class="item-title">${escapeHtml(item.name)}</span>
+        <div class="item-meta">
+          <span class="badge ${item.status === "low" ? "badge-low" : "badge-plenty"}">
+            ${item.status === "low" ? "残りわずか" : "十分ある"}
+          </span>
+          <span class="badge ${info.cls}">${info.text}</span>
+        </div>
+      </div>
+      <div class="item-actions">
+        <button class="mini-btn toggle-status" type="button">残量切替</button>
+        <button class="mini-btn buy" type="button">🛒</button>
+        <button class="mini-btn done" type="button">消費</button>
+      </div>
+    `;
+    card.querySelector(".toggle-status").addEventListener("click", () => toggleStockStatus(item.id));
+    card.querySelector(".buy").addEventListener("click", () => moveItemToShopping(item.id, false));
+    card.querySelector(".done").addEventListener("click", () => consumeItem(item.id));
+    container.appendChild(card);
+  });
+}
+
+function renderShoppingList() {
+  const container = document.getElementById("shoppingList");
+  const { shoppingItems } = getState();
+
+  if (shoppingItems.length === 0) {
+    container.innerHTML = `<div class="empty-placeholder">買うものリストは空です。</div>`;
+    return;
+  }
+
+  container.innerHTML = "";
+  shoppingItems.forEach((item) => {
+    const card = document.createElement("div");
+    card.className = "item-card";
+    card.innerHTML = `
+      <div class="item-info">
+        <span class="item-title">${escapeHtml(item.name)}</span>
+      </div>
+      <div class="item-actions">
+        <button class="mini-btn done" type="button">購入→冷蔵庫へ</button>
+        <button class="mini-btn del" type="button">削除</button>
+      </div>
+    `;
+    card.querySelector(".done").addEventListener("click", () => boughtToFridge(item.id));
+    card.querySelector(".del").addEventListener("click", () => deleteShoppingItem(item.id));
+    container.appendChild(card);
+  });
+}
+
+function renderPresetChips() {
+  const container = document.getElementById("presetChips");
+  const { customExpiryMaster } = getState();
+  const names = Array.from(new Set([...Object.keys(DEFAULT_EXPIRY_DAYS), ...Object.keys(customExpiryMaster)])).slice(0, 12);
+  container.innerHTML = "";
+  names.forEach((name) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "preset-chip";
+    btn.textContent = name;
+    btn.addEventListener("click", () => {
+      document.getElementById("itemName").value = name;
+    });
+    container.appendChild(btn);
+  });
+}
+
+function renderAll() {
+  renderExpiringHome();
+  renderStockList();
+  renderShoppingList();
+  renderPresetChips();
+}
+
+// 在庫・買い物操作
+async function addFridgeItem({ name, status = "plenty", expiry = "", jan = "" }) {
+  const state = getState();
+  let finalExpiry = expiry;
+  let isEstimated = false;
+
+  if (expiry) {
+    const days = getDaysUntil(expiry);
+    if (days !== null && days >= 0) {
+      state.customExpiryMaster[name] = days;
+    }
+  } else {
+    const auto = calcAutoExpiry(name, state.customExpiryMaster);
+    finalExpiry = auto.dateStr;
+    isEstimated = auto.isEstimated;
+  }
+
+  if (jan) {
+    state.janMaster[jan] = name;
+  }
+
+  state.fridgeItems.unshift({
+    id: Date.now().toString(),
+    name,
+    status,
+    expiry: finalExpiry,
+    isEstimated,
+    jan
+  });
+
+  saveState(state);
+  renderAll();
+  await syncToCloud();
+}
+
+async function toggleStockStatus(id) {
+  const state = getState();
+  const target = state.fridgeItems.find((i) => i.id === id);
+  if (!target) return;
+  target.status = target.status === "plenty" ? "low" : "plenty";
+  saveState(state);
+  renderAll();
+  await syncToCloud();
+}
+
+async function consumeItem(id) {
+  const state = getState();
+  const target = state.fridgeItems.find((i) => i.id === id);
+  state.fridgeItems = state.fridgeItems.filter((i) => i.id !== id);
+  saveState(state);
+  renderAll();
+  await syncToCloud();
+  if (target) showNotice(`「${target.name}」を消費済みにしました。`);
+}
+
+async function moveItemToShopping(id, removeFromFridge = false) {
+  const state = getState();
+  const target = state.fridgeItems.find((i) => i.id === id);
+  if (!target) return;
+  if (!state.shoppingItems.some((s) => s.name === target.name)) {
+    state.shoppingItems.unshift({ id: Date.now().toString(), name: target.name });
+  }
+  if (removeFromFridge) {
+    state.fridgeItems = state.fridgeItems.filter((i) => i.id !== id);
+  }
+  saveState(state);
+  renderAll();
+  await syncToCloud();
+  showNotice(`「${target.name}」を買い物リストに追加しました。`);
+}
+
+async function boughtToFridge(shoppingId) {
+  const state = getState();
+  const target = state.shoppingItems.find((s) => s.id === shoppingId);
+  if (!target) return;
+  state.shoppingItems = state.shoppingItems.filter((s) => s.id !== shoppingId);
+  saveState(state);
+  await addFridgeItem({ name: target.name, status: "plenty" });
+  showNotice(`「${target.name}」を冷蔵庫に追加しました！`);
+}
+
+async function deleteShoppingItem(shoppingId) {
+  const state = getState();
+  state.shoppingItems = state.shoppingItems.filter((s) => s.id !== shoppingId);
+  saveState(state);
+  renderAll();
+  await syncToCloud();
+}
+
+// ホームからの画面遷移
+document.getElementById("homeBarcodeBtn").addEventListener("click", () => {
+  switchView("viewAdd");
+  startBarcodeScanner();
+});
+
+document.getElementById("homeManualBtn").addEventListener("click", () => {
+  switchView("viewAdd");
+  document.getElementById("barcodeArea").style.display = "none";
+  document.getElementById("itemName").focus();
+});
+
+document.getElementById("goStockFromHomeBtn").addEventListener("click", () => {
+  switchView("viewStock");
+});
+
+// フィルター切替
+document.querySelectorAll(".pill").forEach((pill) => {
   pill.addEventListener("click", () => {
-    filterPills.forEach((p) => p.classList.remove("active"));
+    document.querySelectorAll(".pill").forEach((p) => p.classList.remove("active"));
     pill.classList.add("active");
+    currentFilter = pill.dataset.filter;
+    renderStockList();
   });
 });
 
-const btnBarcodeMode = document.getElementById("btnBarcodeMode");
-if (btnBarcodeMode) {
-  btnBarcodeMode.addEventListener("click", () => {
-    if (alertText) alertText.textContent = "バーコード読み取りモードはこれから組み込みます。";
+// 手動追加フォーム送信
+document.getElementById("itemForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const nameInput = document.getElementById("itemName");
+  const statusInput = document.getElementById("itemStatus");
+  const expiryInput = document.getElementById("itemExpiry");
+  const janInput = document.getElementById("itemJan");
+
+  const name = nameInput.value.trim();
+  if (!name) return;
+
+  await addFridgeItem({
+    name,
+    status: statusInput.value,
+    expiry: expiryInput.value,
+    jan: janInput.value.trim()
   });
+
+  nameInput.value = "";
+  expiryInput.value = "";
+  janInput.value = "";
+  showNotice(`「${name}」を冷蔵庫に追加しました！`);
+  switchView("viewHome");
+});
+
+// 買い物リスト追加フォーム
+document.getElementById("shoppingForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = document.getElementById("shoppingInput");
+  const name = input.value.trim();
+  if (!name) return;
+  const state = getState();
+  state.shoppingItems.unshift({ id: Date.now().toString(), name });
+  saveState(state);
+  input.value = "";
+  renderAll();
+  await syncToCloud();
+});
+
+// バーコード読み取り（カメラ＋JANマスタ照合）
+async function startBarcodeScanner() {
+  const area = document.getElementById("barcodeArea");
+  const video = document.getElementById("barcodeVideo");
+  const status = document.getElementById("barcodeStatus");
+  area.style.display = "block";
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    status.textContent = "このブラウザはカメラ起動に未対応です。下のJANコード手入力を使えます。";
+    return;
+  }
+
+  try {
+    barcodeStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "environment" }
+    });
+    video.srcObject = barcodeStream;
+    await video.play();
+
+    if ("BarcodeDetector" in window) {
+      const detector = new window.BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e"] });
+      status.textContent = "バーコードをカメラに向けてください...";
+      barcodeTimer = setInterval(async () => {
+        try {
+          const codes = await detector.detect(video);
+          if (codes.length > 0 && codes[0].rawValue) {
+            handleDetectedJan(codes[0].rawValue);
+          }
+        } catch (_) {}
+      }, 450);
+    } else {
+      status.textContent = "このブラウザは自動バーコード検出に未対応のため、下のJANコード欄に入力してください。";
+    }
+  } catch (err) {
+    console.warn(err);
+    status.textContent = "カメラを起動できませんでした（権限確認またはJANコード手入力をご利用ください）。";
+  }
 }
 
-const btnHistoryMode = document.getElementById("btnHistoryMode");
-if (btnHistoryMode) {
-  btnHistoryMode.addEventListener("click", () => {
-    if (alertText) alertText.textContent = "よく買うリストからの選択はこれから組み込みます。";
-  });
+function stopBarcodeScanner() {
+  if (barcodeTimer) {
+    clearInterval(barcodeTimer);
+    barcodeTimer = null;
+  }
+  if (barcodeStream) {
+    barcodeStream.getTracks().forEach((t) => t.stop());
+    barcodeStream = null;
+  }
 }
 
-if (itemForm) {
-  itemForm.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (alertText) alertText.textContent = "追加フォームの送信枠を確認しました（保存処理はこれから追加）。";
-  });
+function handleDetectedJan(jan) {
+  stopBarcodeScanner();
+  const { janMaster } = getState();
+  document.getElementById("itemJan").value = jan;
+  document.getElementById("manualJanInput").value = jan;
+  const nameInput = document.getElementById("itemName");
+
+  if (janMaster[jan]) {
+    nameInput.value = janMaster[jan];
+    document.getElementById("barcodeStatus").textContent = `登録済み商品「${janMaster[jan]}」を検出しました！`;
+  } else {
+    nameInput.value = "";
+    nameInput.focus();
+    document.getElementById("barcodeStatus").textContent = `未登録コード (${jan}) です。下の商品名を入力して登録してください。`;
+  }
+}
+
+document.getElementById("closeBarcodeBtn").addEventListener("click", () => {
+  stopBarcodeScanner();
+  document.getElementById("barcodeArea").style.display = "none";
+});
+
+document.getElementById("lookupJanBtn").addEventListener("click", () => {
+  const jan = document.getElementById("manualJanInput").value.trim();
+  if (!jan) return;
+  handleDetectedJan(jan);
+});
+
+function escapeHtml(str) {
+  return String(str)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
 }
 
 updateStatusText();
+renderAll();
