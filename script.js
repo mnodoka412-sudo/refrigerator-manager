@@ -50,7 +50,12 @@ if ("serviceWorker" in navigator) {
   });
 }
 
-// 初期の目安期限マスタ（日数）
+const DEFAULT_SETTINGS = {
+  theme: "sky",
+  notifyEnabled: false,
+  notifyDays: 3
+};
+
 const DEFAULT_EXPIRY_DAYS = {
   "牛乳": 7,
   "卵": 14,
@@ -71,7 +76,11 @@ function getState() {
     fridgeItems: JSON.parse(localStorage.getItem("fridgeItems")) || [],
     shoppingItems: JSON.parse(localStorage.getItem("shoppingItems")) || [],
     customExpiryMaster: JSON.parse(localStorage.getItem("customExpiryMaster")) || {},
-    janMaster: JSON.parse(localStorage.getItem("janMaster")) || {}
+    janMaster: JSON.parse(localStorage.getItem("janMaster")) || {},
+    settings: {
+      ...DEFAULT_SETTINGS,
+      ...(JSON.parse(localStorage.getItem("appSettings")) || {})
+    }
   };
 }
 
@@ -80,6 +89,10 @@ function saveState(state) {
   localStorage.setItem("shoppingItems", JSON.stringify(state.shoppingItems || []));
   localStorage.setItem("customExpiryMaster", JSON.stringify(state.customExpiryMaster || {}));
   localStorage.setItem("janMaster", JSON.stringify(state.janMaster || {}));
+  localStorage.setItem("appSettings", JSON.stringify({
+    ...DEFAULT_SETTINGS,
+    ...(state.settings || {})
+  }));
 }
 
 async function syncToCloud() {
@@ -105,8 +118,10 @@ async function loadFromCloud(uid) {
         fridgeItems: data.fridgeItems || [],
         shoppingItems: data.shoppingItems || [],
         customExpiryMaster: data.customExpiryMaster || {},
-        janMaster: data.janMaster || {}
+        janMaster: data.janMaster || {},
+        settings: data.settings || DEFAULT_SETTINGS
       });
+      applySettingsToUI();
       renderAll();
     } else {
       await syncToCloud();
@@ -125,8 +140,9 @@ const sidebarNavBtns = document.querySelectorAll(".sidebar-nav-btn");
 const views = document.querySelectorAll(".view-section");
 
 const authBtn = document.getElementById("authBtn");
+const manualSyncBtn = document.getElementById("manualSyncBtn");
 const syncStatus = document.getElementById("syncStatus");
-const sidebarSyncInfo = document.getElementById("sidebarSyncInfo");
+const accountDetail = document.getElementById("accountDetail");
 const alertBanner = document.getElementById("alertBanner");
 const alertText = document.getElementById("alertText");
 
@@ -165,17 +181,91 @@ sidebarNavBtns.forEach((btn) => {
   btn.addEventListener("click", () => switchView(btn.dataset.target));
 });
 
-// 認証状態表示
+// 設定反映（スタイル・通知）
+function applySettingsToUI() {
+  const { settings } = getState();
+  const theme = settings.theme || "sky";
+  document.body.dataset.theme = theme;
+
+  document.querySelectorAll(".theme-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.theme === theme);
+  });
+
+  const notifyCheckbox = document.getElementById("notifyEnabledInput");
+  const notifyDaysSelect = document.getElementById("notifyDaysInput");
+  if (notifyCheckbox) notifyCheckbox.checked = Boolean(settings.notifyEnabled);
+  if (notifyDaysSelect) notifyDaysSelect.value = String(settings.notifyDays || 3);
+}
+
+document.querySelectorAll(".theme-btn").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const state = getState();
+    state.settings.theme = btn.dataset.theme;
+    saveState(state);
+    applySettingsToUI();
+    await syncToCloud();
+    showNotice("スタイルを変更しました。");
+  });
+});
+
+document.getElementById("notifyEnabledInput").addEventListener("change", async (e) => {
+  const enabled = e.target.checked;
+  if (enabled && "Notification" in window && Notification.permission === "default") {
+    try {
+      await Notification.requestPermission();
+    } catch (_) {}
+  }
+  const state = getState();
+  state.settings.notifyEnabled = enabled;
+  saveState(state);
+  await syncToCloud();
+  showNotice(enabled ? "期限通知を有効にしました。" : "期限通知をオフにしました。");
+});
+
+document.getElementById("notifyDaysInput").addEventListener("change", async (e) => {
+  const days = Number(e.target.value) || 3;
+  const state = getState();
+  state.settings.notifyDays = days;
+  saveState(state);
+  renderAll();
+  await syncToCloud();
+  showNotice(`期限注意の対象を「${days}日前まで」に変更しました。`);
+});
+
+document.getElementById("testNotifyBtn").addEventListener("click", () => {
+  const { settings } = getState();
+  if (!settings.notifyEnabled) {
+    showNotice("先に「期限切れ・期限間近の通知を有効にする」をオンにしてください。");
+    return;
+  }
+  if ("Notification" in window && Notification.permission === "granted") {
+    new Notification("冷蔵庫ストック", {
+      body: `期限通知テスト（${settings.notifyDays}日前までの食品をお知らせします）`
+    });
+  } else {
+    showNotice("通知テストを実行しました（ブラウザの通知許可状態もご確認ください）。");
+  }
+});
+
+// 認証・同期（設定画面で管理）
 function updateStatusText() {
   const online = navigator.onLine;
+  if (!syncStatus) return;
+
   if (currentUser) {
-    const label = online ? `同期中: ${currentUser.displayName || "ログイン済み"}` : "オフライン中（復帰時に同期）";
-    syncStatus.textContent = label;
-    sidebarSyncInfo.textContent = label;
+    syncStatus.textContent = online
+      ? "状態：ログイン済み（クラウド同期対応）"
+      : "状態：ログイン済み・オフライン中（復帰時に同期）";
+    if (accountDetail) {
+      accountDetail.textContent = `${currentUser.displayName || "Googleユーザー"}（${currentUser.email || ""}）`;
+    }
   } else {
-    const label = online ? "未ログイン（この端末に保存）" : "オフライン中（この端末に保存）";
-    syncStatus.textContent = label;
-    sidebarSyncInfo.textContent = label;
+    syncStatus.textContent = online
+      ? "状態：未ログイン（この端末に保存）"
+      : "状態：未ログイン・オフライン中（この端末に保存）";
+    if (accountDetail) {
+      accountDetail.textContent = "Googleログインすると複数端末でデータを同期できます。";
+    }
   }
 }
 
@@ -191,36 +281,52 @@ getRedirectResult(auth)
 
 onAuthStateChanged(auth, async (user) => {
   currentUser = user;
-  authBtn.textContent = user ? "ログアウト" : "Googleログイン";
+  if (authBtn) {
+    authBtn.textContent = user ? "ログアウト" : "Googleログイン";
+  }
   if (user) {
     await loadFromCloud(user.uid);
   }
   updateStatusText();
 });
 
-authBtn.addEventListener("click", async () => {
-  try {
-    if (currentUser) {
-      await signOut(auth);
-      showNotice("ログアウトしました。");
-    } else {
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: "select_account" });
-      try {
-        await signInWithPopup(auth, provider);
-      } catch (e) {
-        if (e.code === "auth/popup-blocked") {
-          await signInWithRedirect(auth, provider);
-        } else {
-          throw e;
+if (authBtn) {
+  authBtn.addEventListener("click", async () => {
+    try {
+      if (currentUser) {
+        await signOut(auth);
+        showNotice("ログアウトしました。");
+      } else {
+        const provider = new GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: "select_account" });
+        try {
+          await signInWithPopup(auth, provider);
+        } catch (e) {
+          if (e.code === "auth/popup-blocked") {
+            await signInWithRedirect(auth, provider);
+          } else {
+            throw e;
+          }
         }
       }
+    } catch (err) {
+      console.error("認証エラー:", err);
+      showNotice("ログインに失敗しました。設定やブラウザ制限を確認してください。");
     }
-  } catch (err) {
-    console.error("認証エラー:", err);
-    showNotice("ログインに失敗しました。設定やブラウザ制限を確認してください。");
-  }
-});
+  });
+}
+
+if (manualSyncBtn) {
+  manualSyncBtn.addEventListener("click", async () => {
+    if (!currentUser) {
+      showNotice("先にGoogleログインを行ってください。");
+      return;
+    }
+    await syncToCloud();
+    await loadFromCloud(currentUser.uid);
+    showNotice("クラウドと同期しました。");
+  });
+}
 
 window.addEventListener("online", async () => {
   updateStatusText();
@@ -248,27 +354,29 @@ function getDaysUntil(dateStr) {
   return Math.round((target - today) / (1000 * 60 * 60 * 24));
 }
 
-function formatExpiryLabel(item) {
+function formatExpiryLabel(item, thresholdDays = 3) {
   if (!item.expiry) return { text: "期限未設定", cls: "badge-expiry-ok", days: null };
   const days = getDaysUntil(item.expiry);
   const prefix = item.isEstimated ? "目安 " : "";
   if (days < 0) return { text: `${prefix}${Math.abs(days)}日超過 (${item.expiry})`, cls: "badge-expiry-danger", days };
   if (days === 0) return { text: `${prefix}今日まで (${item.expiry})`, cls: "badge-expiry-danger", days };
-  if (days <= 3) return { text: `${prefix}あと${days}日 (${item.expiry})`, cls: "badge-expiry-warn", days };
+  if (days <= thresholdDays) return { text: `${prefix}あと${days}日 (${item.expiry})`, cls: "badge-expiry-warn", days };
   return { text: `${prefix}あと${days}日 (${item.expiry})`, cls: "badge-expiry-ok", days };
 }
 
 // 描画処理
 function renderExpiringHome() {
   const container = document.getElementById("expiringList");
-  const { fridgeItems } = getState();
+  const { fridgeItems, settings } = getState();
+  const threshold = Number(settings.notifyDays) || 3;
+
   const soonItems = fridgeItems
-    .map((item) => ({ item, info: formatExpiryLabel(item) }))
-    .filter(({ info }) => info.days !== null && info.days <= 3)
+    .map((item) => ({ item, info: formatExpiryLabel(item, threshold) }))
+    .filter(({ info }) => info.days !== null && info.days <= threshold)
     .sort((a, b) => a.info.days - b.info.days);
 
   if (soonItems.length === 0) {
-    container.innerHTML = `<div class="empty-placeholder">期限が近い食品（3日以内）はありません。</div>`;
+    container.innerHTML = `<div class="empty-placeholder">期限が近い食品（${threshold}日以内）はありません。</div>`;
     return;
   }
 
@@ -299,13 +407,14 @@ function renderExpiringHome() {
 
 function renderStockList() {
   const container = document.getElementById("stockList");
-  const { fridgeItems } = getState();
+  const { fridgeItems, settings } = getState();
+  const threshold = Number(settings.notifyDays) || 3;
 
   const filtered = fridgeItems.filter((item) => {
     if (currentFilter === "low") return item.status === "low";
     if (currentFilter === "expiring") {
       const days = getDaysUntil(item.expiry);
-      return days !== null && days <= 3;
+      return days !== null && days <= threshold;
     }
     return true;
   });
@@ -317,9 +426,9 @@ function renderStockList() {
 
   container.innerHTML = "";
   filtered.forEach((item) => {
-    const info = formatExpiryLabel(item);
+    const info = formatExpiryLabel(item, threshold);
     const card = document.createElement("div");
-    card.className = `item-card ${info.days !== null && info.days <= 0 ? "urgent" : info.days !== null && info.days <= 3 ? "soon" : ""}`;
+    card.className = `item-card ${info.days !== null && info.days <= 0 ? "urgent" : info.days !== null && info.days <= threshold ? "soon" : ""}`;
     card.innerHTML = `
       <div class="item-info">
         <span class="item-title">${escapeHtml(item.name)}</span>
@@ -549,7 +658,7 @@ document.getElementById("shoppingForm").addEventListener("submit", async (e) => 
   await syncToCloud();
 });
 
-// バーコード読み取り（カメラ＋JANマスタ照合）
+// バーコード読み取り（カメラ＋自前JANマスタ照合）
 async function startBarcodeScanner() {
   const area = document.getElementById("barcodeArea");
   const video = document.getElementById("barcodeVideo");
@@ -599,75 +708,23 @@ function stopBarcodeScanner() {
   }
 }
 
-async function fetchProductNameFromExternal(jan) {
-  try {
-    const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(jan)}.json`);
-    if (!res.ok) return "";
-    const data = await res.json();
-    if (data.status === 1 && data.product) {
-      return (
-        data.product.product_name_ja ||
-        data.product.product_name ||
-        ""
-      ).trim();
-    }
-    return "";
-  } catch (err) {
-    console.warn("外部JAN検索エラー:", err);
-    return "";
-  }
-}
-
-async function handleDetectedJan(jan) {
+function handleDetectedJan(jan) {
   const cleanJan = String(jan || "").trim();
   if (!cleanJan) return;
-
   stopBarcodeScanner();
   const { janMaster } = getState();
-  const janHiddenInput = document.getElementById("itemJan");
-  const manualInput = document.getElementById("manualJanInput");
+  document.getElementById("itemJan").value = cleanJan;
+  document.getElementById("manualJanInput").value = cleanJan;
   const nameInput = document.getElementById("itemName");
-  const statusEl = document.getElementById("barcodeStatus");
 
-  if (janHiddenInput) janHiddenInput.value = cleanJan;
-  if (manualInput) manualInput.value = cleanJan;
-
-  // 1. まず自分の登録済みマスタを確認
-  if (janMaster && janMaster[cleanJan]) {
-    const registeredName = janMaster[cleanJan];
-    if (nameInput) nameInput.value = registeredName;
-    if (statusEl) {
-      statusEl.textContent = `✅ 登録済み「${registeredName}」(${cleanJan}) を反映しました。内容を確認して追加してください。`;
-    }
-    nameInput?.scrollIntoView({ behavior: "smooth", block: "center" });
-    return;
-  }
-
-  // 2. 未登録なら無料の外部DB（Open Food Facts）を検索
-  if (statusEl) {
-    statusEl.textContent = `🔍 コード (${cleanJan}) の商品情報を検索中...`;
-  }
-  const externalName = await fetchProductNameFromExternal(cleanJan);
-
-  if (externalName) {
-    if (nameInput) {
-      nameInput.value = externalName;
-      nameInput.focus();
-    }
-    if (statusEl) {
-      statusEl.textContent = `🌐 候補「${externalName}」を取得しました。確認・修正のうえ「冷蔵庫に追加する」を押してください。`;
-    }
+  if (janMaster[cleanJan]) {
+    nameInput.value = janMaster[cleanJan];
+    document.getElementById("barcodeStatus").textContent = `登録済み商品「${janMaster[cleanJan]}」を検出しました！`;
   } else {
-    if (nameInput) {
-      nameInput.value = "";
-      nameInput.focus();
-    }
-    if (statusEl) {
-      statusEl.textContent = `🆕 商品名が見つかりませんでした (${cleanJan})。商品名を入力して確認後、追加してください。`;
-    }
+    nameInput.value = "";
+    nameInput.focus();
+    document.getElementById("barcodeStatus").textContent = `未登録コード (${cleanJan}) です。下の商品名を入力して登録してください。`;
   }
-
-  nameInput?.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
 document.getElementById("closeBarcodeBtn").addEventListener("click", () => {
@@ -681,14 +738,6 @@ document.getElementById("lookupJanBtn").addEventListener("click", () => {
   handleDetectedJan(jan);
 });
 
-document.getElementById("manualJanInput")?.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") {
-    e.preventDefault();
-    const jan = e.target.value.trim();
-    if (jan) handleDetectedJan(jan);
-  }
-});
-
 function escapeHtml(str) {
   return String(str)
     .replaceAll("&", "&amp;")
@@ -697,5 +746,6 @@ function escapeHtml(str) {
     .replaceAll('"', "&quot;");
 }
 
+applySettingsToUI();
 updateStatusText();
 renderAll();

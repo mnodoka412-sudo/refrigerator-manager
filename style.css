@@ -12,6 +12,28 @@
   --success: #10b981;
 }
 
+body[data-theme="cafe"] {
+  --bg: #f5f1eb;
+  --surface: #fffdf9;
+  --text: #3e342c;
+  --muted: #7a6d60;
+  --primary: #8d6e63;
+  --primary-dark: #6d4c41;
+  --border: #e6dfd5;
+  --accent-bg: #faf5ef;
+}
+
+body[data-theme="mint"] {
+  --bg: #f0f9f5;
+  --surface: #ffffff;
+  --text: #1e2d27;
+  --muted: #5f756c;
+  --primary: #10b981;
+  --primary-dark: #059669;
+  --border: #d9ece4;
+  --accent-bg: #ecfdf5;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -23,6 +45,7 @@ body {
   color: var(--text);
   display: flex;
   justify-content: center;
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 .app-shell {
@@ -57,7 +80,7 @@ body {
 
 .hamburger-btn {
   border: 1px solid var(--border);
-  background: #f8fafc;
+  background: var(--accent-bg);
   color: var(--text);
   border-radius: 10px;
   width: 38px;
@@ -74,26 +97,13 @@ body {
   font-size: 1.1rem;
 }
 
-.app-subtitle {
-  margin: 2px 0 0;
-  font-size: 0.74rem;
-  color: var(--muted);
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
 .btn-outline {
-  background: #ffffff;
+  background: var(--surface);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 7px 11px;
-  font-size: 0.78rem;
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 0.82rem;
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
@@ -134,7 +144,7 @@ body {
   width: 260px;
   max-width: 80vw;
   height: 100vh;
-  background: #ffffff;
+  background: var(--surface);
   z-index: 100;
   box-shadow: 4px 0 24px rgba(0, 0, 0, 0.14);
   transform: translateX(-100%);
@@ -190,7 +200,7 @@ body {
 }
 
 .sidebar-nav-btn:hover {
-  background: #f1f5f9;
+  background: var(--accent-bg);
 }
 
 .sidebar-nav-btn.active {
@@ -257,7 +267,7 @@ body {
 }
 
 .home-action-card.barcode {
-  background: linear-gradient(135deg, #0ea5e9, #0284c7);
+  background: linear-gradient(135deg, var(--primary), var(--primary-dark));
   color: #ffffff;
 }
 
@@ -283,7 +293,7 @@ body {
   border: 1px solid var(--border);
   border-radius: 14px;
   padding: 14px;
-  background: #ffffff;
+  background: var(--surface);
 }
 
 .link-btn {
@@ -340,20 +350,20 @@ body {
 }
 
 .empty-placeholder {
-  border: 1px dashed #cbd5e1;
+  border: 1px dashed var(--border);
   border-radius: 12px;
   padding: 24px 14px;
   text-align: center;
   color: var(--muted);
   font-size: 0.85rem;
-  background: #f8fafc;
+  background: var(--accent-bg);
 }
 
 .item-card {
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 12px;
-  background: #ffffff;
+  background: var(--surface);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -430,7 +440,7 @@ body {
 
 .mini-btn {
   border: 1px solid var(--border);
-  background: #f8fafc;
+  background: var(--accent-bg);
   color: var(--text);
   border-radius: 8px;
   padding: 6px 8px;
@@ -460,9 +470,11 @@ body {
 .inline-add-form input {
   flex: 1;
   padding: 10px 12px;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--border);
   border-radius: 10px;
   font-size: 0.9rem;
+  background: var(--surface);
+  color: var(--text);
 }
 
 /* 追加フォーム・バーコード */
@@ -513,23 +525,19 @@ body {
 
 .preset-chip {
   border: 1px solid var(--border);
-  background: #f8fafc;
+  background: var(--accent-bg);
+  color: var(--text);
   border-radius: 999px;
   padding: 5px 11px;
   font-size: 0.78rem;
   cursor: pointer;
 }
 
-.preset-chip:hover {
-  border-color: var(--primary);
-  background: var(--accent-bg);
-}
-
 .form-card {
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 14px;
-  background: #ffffff;
+  background: var(--surface);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -550,16 +558,18 @@ body {
 .form-group label {
   font-size: 0.78rem;
   font-weight: 700;
-  color: #374151;
+  color: var(--text);
 }
 
 .form-group input,
 .form-group select,
 .form-row input {
   padding: 9px 10px;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--border);
   border-radius: 8px;
   font-size: 0.9rem;
+  background: var(--surface);
+  color: var(--text);
 }
 
 .helper-text {
@@ -579,10 +589,90 @@ body {
   cursor: pointer;
 }
 
+/* 設定画面 */
+.settings-card {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px;
+  margin-bottom: 14px;
+  background: var(--surface);
+}
+
+.settings-title {
+  margin: 0 0 10px;
+  font-size: 0.95rem;
+}
+
+.settings-desc {
+  margin: 0 0 4px;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.settings-subdesc {
+  margin: 0 0 12px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.theme-btn {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 10px;
+  padding: 10px 6px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.theme-btn.active {
+  border-color: var(--primary);
+  background: var(--accent-bg);
+}
+
+.swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+}
+
+.toggle-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.toggle-row input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--primary);
+}
+
+.settings-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .ad-placeholder {
   border-top: 1px solid var(--border);
-  background: #f9fafb;
-  color: #9ca3af;
+  background: var(--bg);
+  color: var(--muted);
   font-size: 0.75rem;
   text-align: center;
   padding: 10px;

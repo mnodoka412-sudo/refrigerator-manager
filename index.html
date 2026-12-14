@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#0ea5e9" />
   <link rel="stylesheet" href="style.css" />
 </head>
-<body>
+<body data-theme="sky">
   <!-- サイドバー背景オーバーレイ -->
   <div id="sidebarOverlay" class="sidebar-overlay"></div>
 
@@ -23,24 +23,19 @@
       <button class="sidebar-nav-btn" data-target="viewStock" type="button">🧊 冷蔵庫の中身</button>
       <button class="sidebar-nav-btn" data-target="viewShopping" type="button">🛒 買い物リスト</button>
       <button class="sidebar-nav-btn" data-target="viewAdd" type="button">➕ 商品を追加</button>
+      <button class="sidebar-nav-btn" data-target="viewSettings" type="button">⚙️ 設定</button>
     </nav>
     <div class="sidebar-footer">
-      <small id="sidebarSyncInfo">オフライン保存対応</small>
+      <small>オフライン保存対応PWA</small>
     </div>
   </aside>
 
   <div class="app-shell">
-    <!-- ヘッダー -->
+    <!-- ヘッダー（ログインボタン・状態表示なし） -->
     <header class="app-header">
       <div class="header-left">
         <button id="openSidebarBtn" class="hamburger-btn" type="button" aria-label="メニューを開く">☰</button>
-        <div>
-          <h1 class="app-title">冷蔵庫ストック</h1>
-          <p id="syncStatus" class="app-subtitle">未ログイン（この端末に保存）</p>
-        </div>
-      </div>
-      <div class="header-actions">
-        <button id="authBtn" class="btn-outline" type="button">Googleログイン</button>
+        <h1 class="app-title">冷蔵庫ストック</h1>
       </div>
     </header>
 
@@ -175,6 +170,68 @@
 
           <button type="submit" class="btn-submit">冷蔵庫に追加する</button>
         </form>
+      </section>
+
+      <!-- ==================== 4. 設定画面 ==================== -->
+      <section id="viewSettings" class="view-section">
+        <div class="section-head">
+          <h2>⚙️ 設定</h2>
+        </div>
+
+        <!-- スタイル変更 -->
+        <div class="settings-card">
+          <h3 class="settings-title">🎨 スタイル変更</h3>
+          <div class="theme-grid" id="themeOptions">
+            <button type="button" class="theme-btn active" data-theme="sky">
+              <span class="swatch" style="background: #0ea5e9;"></span>
+              <span>さわやかスカイ</span>
+            </button>
+            <button type="button" class="theme-btn" data-theme="cafe">
+              <span class="swatch" style="background: #8d6e63;"></span>
+              <span>あたたかカフェ</span>
+            </button>
+            <button type="button" class="theme-btn" data-theme="mint">
+              <span class="swatch" style="background: #10b981;"></span>
+              <span>ミントフレッシュ</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 通知・期限アラート設定 -->
+        <div class="settings-card">
+          <h3 class="settings-title">🔔 通知・期限アラート設定</h3>
+
+          <label class="toggle-row">
+            <span>期限切れ・期限間近の通知を有効にする</span>
+            <input type="checkbox" id="notifyEnabledInput" />
+          </label>
+
+          <div class="form-group" style="margin-top: 12px;">
+            <label for="notifyDaysInput">「期限が切れそうなもの」とみなす日数</label>
+            <select id="notifyDaysInput">
+              <option value="1">1日前（明日まで）</option>
+              <option value="2">2日前まで</option>
+              <option value="3">3日前まで</option>
+              <option value="5">5日前まで</option>
+              <option value="7">7日前（1週間）まで</option>
+            </select>
+          </div>
+
+          <button type="button" id="testNotifyBtn" class="btn-outline" style="margin-top: 10px;">
+            通知テストを実行
+          </button>
+        </div>
+
+        <!-- Googleログイン・クラウド同期 -->
+        <div class="settings-card">
+          <h3 class="settings-title">☁️ Googleアカウント・同期</h3>
+          <p id="syncStatus" class="settings-desc">未ログイン（この端末に保存）</p>
+          <p id="accountDetail" class="settings-subdesc"></p>
+          <div class="settings-actions">
+            <button id="authBtn" class="btn-primary" type="button">Googleログイン</button>
+            <button id="manualSyncBtn" class="btn-outline" type="button">今すぐ同期</button>
+          </div>
+        </div>
       </section>
     </main>
 
