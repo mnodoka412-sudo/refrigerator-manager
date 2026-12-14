@@ -599,7 +599,26 @@ function stopBarcodeScanner() {
   }
 }
 
-function handleDetectedJan(jan) {
+async function fetchProductNameFromExternal(jan) {
+  try {
+    const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(jan)}.json`);
+    if (!res.ok) return "";
+    const data = await res.json();
+    if (data.status === 1 && data.product) {
+      return (
+        data.product.product_name_ja ||
+        data.product.product_name ||
+        ""
+      ).trim();
+    }
+    return "";
+  } catch (err) {
+    console.warn("外部JAN検索エラー:", err);
+    return "";
+  }
+}
+
+async function handleDetectedJan(jan) {
   const cleanJan = String(jan || "").trim();
   if (!cleanJan) return;
 
@@ -613,11 +632,30 @@ function handleDetectedJan(jan) {
   if (janHiddenInput) janHiddenInput.value = cleanJan;
   if (manualInput) manualInput.value = cleanJan;
 
+  // 1. まず自分の登録済みマスタを確認
   if (janMaster && janMaster[cleanJan]) {
     const registeredName = janMaster[cleanJan];
     if (nameInput) nameInput.value = registeredName;
     if (statusEl) {
-      statusEl.textContent = `✅ 登録済み「${registeredName}」(${cleanJan}) を反映しました。「冷蔵庫に追加する」を押すと登録されます。`;
+      statusEl.textContent = `✅ 登録済み「${registeredName}」(${cleanJan}) を反映しました。内容を確認して追加してください。`;
+    }
+    nameInput?.scrollIntoView({ behavior: "smooth", block: "center" });
+    return;
+  }
+
+  // 2. 未登録なら無料の外部DB（Open Food Facts）を検索
+  if (statusEl) {
+    statusEl.textContent = `🔍 コード (${cleanJan}) の商品情報を検索中...`;
+  }
+  const externalName = await fetchProductNameFromExternal(cleanJan);
+
+  if (externalName) {
+    if (nameInput) {
+      nameInput.value = externalName;
+      nameInput.focus();
+    }
+    if (statusEl) {
+      statusEl.textContent = `🌐 候補「${externalName}」を取得しました。確認・修正のうえ「冷蔵庫に追加する」を押してください。`;
     }
   } else {
     if (nameInput) {
@@ -625,9 +663,11 @@ function handleDetectedJan(jan) {
       nameInput.focus();
     }
     if (statusEl) {
-      statusEl.textContent = `🆕 新しいコード (${cleanJan}) です。商品名を入力して追加すると次回から自動反映されます。`;
+      statusEl.textContent = `🆕 商品名が見つかりませんでした (${cleanJan})。商品名を入力して確認後、追加してください。`;
     }
   }
+
+  nameInput?.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
 document.getElementById("closeBarcodeBtn").addEventListener("click", () => {
