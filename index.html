@@ -314,6 +314,84 @@
           </div>
         </div>
       </section>
+
+
+     <!-- ==================== 編集モーダル ==================== -->
+      <div id="editModal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+        <div class="modal-card">
+          <div class="section-head" style="margin-bottom: 10px;">
+            <h2 id="editModalTitle">✏️ 食品を編集</h2>
+            <button id="closeEditModalBtn" class="close-sidebar-btn" type="button" aria-label="閉じる">×</button>
+          </div>
+
+          <form id="editForm" class="form-card" style="border: none; padding: 0;">
+            <input id="editItemId" type="hidden" />
+
+            <div class="form-group">
+              <label for="editItemName">商品名</label>
+              <input id="editItemName" type="text" required />
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="editItemStorage">保存場所</label>
+                <select id="editItemStorage">
+                  <option value="fridge">冷蔵</option>
+                  <option value="freezer">冷凍</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="editItemCategory">カテゴリ</label>
+                <select id="editItemCategory">
+                  <option value="野菜・果物">野菜・果物</option>
+                  <option value="肉・魚・卵">肉・魚・卵</option>
+                  <option value="乳製品・日配">乳製品・日配</option>
+                  <option value="調味料・その他">調味料・その他</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="editItemStatus">大まかな残量</label>
+                <select id="editItemStatus">
+                  <option value="plenty">十分ある</option>
+                  <option value="low">残りわずか</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="editItemExpiry">賞味・消費期限</label>
+                <input id="editItemExpiry" type="date" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="editItemAmountValue">詳しい残量・単位（任意）</label>
+              <div class="amount-input-row">
+                <input id="editItemAmountValue" type="number" step="any" min="0" placeholder="例: 6, 500" />
+                <select id="editItemAmountUnit">
+                  <option value="">単位なし</option>
+                  <option value="個">個</option>
+                  <option value="g">g</option>
+                  <option value="kg">kg</option>
+                  <option value="mL">mL</option>
+                  <option value="L">L</option>
+                  <option value="本">本</option>
+                  <option value="枚">枚</option>
+                  <option value="パック">パック</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="modal-footer-actions">
+              <button type="button" id="deleteEditItemBtn" class="mini-btn del">削除する</button>
+              <button type="submit" class="btn-primary">変更を保存</button>
+            </div>
+          </form>
+        </div>
+      </div>
     </main>
 
     <!-- 将来の広告枠プレースホルダー -->
