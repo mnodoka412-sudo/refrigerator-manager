@@ -49,7 +49,6 @@
     <main class="main-content">
       <!-- ==================== 0. ホーム画面 ==================== -->
       <section id="viewHome" class="view-section active">
-        <!-- クイック追加アクション -->
         <div class="home-action-grid">
           <button id="homeBarcodeBtn" class="home-action-card barcode" type="button">
             <span class="action-icon">📷</span>
@@ -64,7 +63,6 @@
           </button>
         </div>
 
-        <!-- 期限が切れそうなもの -->
         <div class="home-card">
           <div class="section-head">
             <h2>⏰ 期限が切れそうなもの</h2>
@@ -133,6 +131,21 @@
           <h2>➕ 商品を追加</h2>
         </div>
 
+        <!-- 選択方法ボタン（プリセットポップアップ / 手動追加ポップアップ） -->
+        <div class="home-action-grid" style="margin-bottom: 12px;">
+          <button id="openPresetModalBtn" class="home-action-card barcode" type="button">
+            <span class="action-icon">📋</span>
+            <strong>プリセットから選ぶ</strong>
+            <small>カテゴリ ＞ 商品名を選択</small>
+          </button>
+
+          <button id="openManualModalBtn" class="home-action-card manual" type="button">
+            <span class="action-icon">✍️</span>
+            <strong>手動で追加する</strong>
+            <small>フォームを開いて入力登録</small>
+          </button>
+        </div>
+
         <!-- バーコード読み取りエリア -->
         <div id="barcodeArea" class="form-card" style="display: none; margin-bottom: 14px;">
           <div class="section-head" style="margin-bottom: 6px;">
@@ -150,114 +163,11 @@
           </div>
         </div>
 
-        <!-- よく使う項目（ユーザー履歴） -->
+        <!-- よく使う項目（登録履歴） -->
         <div class="preset-box">
-          <div class="preset-label">⚡ よく使う項目（登録履歴）</div>
+          <div class="preset-label">⚡ よく使う項目（タップで手動追加フォームへ反映）</div>
           <div id="presetChips" class="preset-chips"></div>
         </div>
-
-        <!-- 定番の食品（CSVマスタから選択） -->
-        <div class="preset-box" style="margin-top: 10px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <div class="preset-label" style="margin-bottom: 0;">📋 定番の食品から選ぶ（CSVマスタ）</div>
-            <select id="masterCategoryFilter" style="padding: 4px 8px; border-radius: 6px;">
-              <option value="all">すべて</option>
-              <option value="野菜・果物">野菜・果物</option>
-              <option value="肉・魚・卵">肉・魚・卵</option>
-              <option value="乳製品・日配">乳製品・日配</option>
-              <option value="穀類・麺類">穀類・麺類</option>
-              <option value="調味料・その他">調味料・その他</option>
-            </select>
-          </div>
-          <div id="masterFoodChips" class="preset-chips" style="margin-top: 8px; max-height: 160px; overflow-y: auto;"></div>
-
-          <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;">
-            <button type="button" id="exportMergedCsvBtn" class="mini-btn">📥 マスタ＋よく使う項目をCSV保存</button>
-            <label class="mini-btn" style="cursor: pointer;">
-              📤 CSVファイル読込
-              <input type="file" id="importCsvInput" accept=".csv" style="display: none;">
-            </label>
-          </div>
-        </div>
-
-        <!-- 手動追加フォーム -->
-        <form id="itemForm" class="form-card" style="margin-top: 12px;">
-          <input id="itemJan" type="hidden" />
-          <div class="form-group">
-            <label for="itemName">商品名</label>
-            <input id="itemName" type="text" placeholder="例：牛乳、卵、鶏むね肉、そうめん" required />
-          </div>
-
-          <div class="form-row">
-            <div class="form-group">
-              <label for="itemStorage">保存場所</label>
-              <select id="itemStorage">
-                <option value="fridge">冷蔵</option>
-                <option value="freezer">冷凍</option>
-                <option value="room">常温</option>
-              </select>
-            </div>
-
-            <div class="form-group">
-              <label for="itemCategory">カテゴリ</label>
-              <select id="itemCategory">
-                <option value="野菜・果物">野菜・果物</option>
-                <option value="肉・魚・卵">肉・魚・卵</option>
-                <option value="乳製品・日配">乳製品・日配</option>
-                <option value="穀類・麺類">穀類・麺類</option>
-                <option value="調味料・その他">調味料・その他</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="form-row">
-            <div class="form-group">
-              <label for="itemStatus">大まかな残量</label>
-              <select id="itemStatus">
-                <option value="plenty">十分ある</option>
-                <option value="low">残りわずか</option>
-              </select>
-            </div>
-
-            <div class="form-group">
-              <label for="itemExpiry">賞味・消費期限（任意）</label>
-              <input id="itemExpiry" type="date" />
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label for="itemAmountValue">詳しい残量・単位（任意・小分け時は空欄や大まかでもOK）</label>
-            <div class="amount-input-row">
-              <input id="itemAmountValue" type="number" step="any" min="0" placeholder="例: 6, 500, 200" />
-              <select id="itemAmountUnit">
-                <option value="">単位なし</option>
-                <option value="個">個</option>
-                <option value="g">g</option>
-                <option value="kg">kg</option>
-                <option value="mL">mL</option>
-                <option value="L">L</option>
-                <option value="本">本</option>
-                <option value="枚">枚</option>
-                <option value="パック">パック</option>
-                <option value="袋">袋</option>
-                <option value="玉">玉</option>
-                <option value="食">食</option>
-              </select>
-            </div>
-          </div>
-
-          <p class="helper-text">※ 期限が空欄の場合、食品に応じた目安期限が自動でセットされます。</p>
-
-          <label class="toggle-row" style="margin-top: 4px;">
-            <span>追加したあとも続けて登録する</span>
-            <span class="switch">
-              <input type="checkbox" id="keepAddingInput" checked />
-              <span class="slider"></span>
-            </span>
-          </label>
-
-          <button type="submit" class="btn-submit">冷蔵庫に追加する</button>
-        </form>
       </section>
 
       <!-- ==================== 4. 設定画面 ==================== -->
@@ -331,6 +241,21 @@
           </div>
         </div>
 
+        <!-- 定番マスタ（CSV）管理 -->
+        <div class="settings-card">
+          <h3 class="settings-title">📄 定番食品マスタ（CSV）管理</h3>
+          <p class="settings-desc">
+            ユーザーが追加した「よく使う項目」を定番マスタに反映したCSVを保存したり、別のCSVファイルを読み込んだりできます。
+          </p>
+          <div class="settings-actions" style="margin-top: 10px;">
+            <button type="button" id="exportMergedCsvBtn" class="btn-primary">📥 マスタ＋よく使う項目をCSV保存</button>
+            <label class="btn-outline" style="cursor: pointer;">
+              📤 CSVファイル読込
+              <input type="file" id="importCsvInput" accept=".csv" style="display: none;">
+            </label>
+          </div>
+        </div>
+
         <!-- Googleログイン・クラウド同期 -->
         <div class="settings-card">
           <h3 class="settings-title">☁️ Googleアカウント・同期</h3>
@@ -342,6 +267,111 @@
           </div>
         </div>
       </section>
+
+      <!-- ==================== プリセット選択ポップアップ（カテゴリ ＞ 商品名） ==================== -->
+      <div id="presetModal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="presetModalTitle">
+        <div class="modal-card">
+          <div class="section-head" style="margin-bottom: 10px;">
+            <h2 id="presetModalTitle">📋 プリセットから選ぶ</h2>
+            <button id="closePresetModalBtn" class="close-sidebar-btn" type="button" aria-label="閉じる">×</button>
+          </div>
+
+          <div id="presetStepHeader" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px;">
+            <span id="presetBreadcrumb" style="font-size: 0.88rem; font-weight: bold;">① カテゴリを選択</span>
+            <button type="button" id="presetBackBtn" class="mini-btn" style="display: none;">← カテゴリへ戻る</button>
+          </div>
+
+          <div id="presetModalBody" class="preset-chips" style="max-height: 300px; overflow-y: auto;"></div>
+        </div>
+      </div>
+
+      <!-- ==================== 手動追加ポップアップ ==================== -->
+      <div id="manualAddModal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="manualAddModalTitle">
+        <div class="modal-card">
+          <div class="section-head" style="margin-bottom: 10px;">
+            <h2 id="manualAddModalTitle">✍️ 手動で追加</h2>
+            <button id="closeManualAddModalBtn" class="close-sidebar-btn" type="button" aria-label="閉じる">×</button>
+          </div>
+
+          <form id="itemForm" class="form-card" style="border: none; padding: 0;">
+            <input id="itemJan" type="hidden" />
+            <div class="form-group">
+              <label for="itemName">商品名</label>
+              <input id="itemName" type="text" placeholder="例：牛乳、卵、鶏むね肉、そうめん" required />
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="itemStorage">保存場所</label>
+                <select id="itemStorage">
+                  <option value="fridge">冷蔵</option>
+                  <option value="freezer">冷凍</option>
+                  <option value="room">常温</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="itemCategory">カテゴリ</label>
+                <select id="itemCategory">
+                  <option value="野菜・果物">野菜・果物</option>
+                  <option value="肉・魚・卵">肉・魚・卵</option>
+                  <option value="乳製品・日配">乳製品・日配</option>
+                  <option value="穀類・麺類">穀類・麺類</option>
+                  <option value="調味料・その他">調味料・その他</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="itemStatus">大まかな残量</label>
+                <select id="itemStatus">
+                  <option value="plenty">十分ある</option>
+                  <option value="low">残りわずか</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="itemExpiry">賞味・消費期限（任意）</label>
+                <input id="itemExpiry" type="date" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="itemAmountValue">詳しい残量・単位（任意・小分け時は空欄や大まかでもOK）</label>
+              <div class="amount-input-row">
+                <input id="itemAmountValue" type="number" step="any" min="0" placeholder="例: 6, 500, 200" />
+                <select id="itemAmountUnit">
+                  <option value="">単位なし</option>
+                  <option value="個">個</option>
+                  <option value="g">g</option>
+                  <option value="kg">kg</option>
+                  <option value="mL">mL</option>
+                  <option value="L">L</option>
+                  <option value="本">本</option>
+                  <option value="枚">枚</option>
+                  <option value="パック">パック</option>
+                  <option value="袋">袋</option>
+                  <option value="玉">玉</option>
+                  <option value="食">食</option>
+                </select>
+              </div>
+            </div>
+
+            <p class="helper-text">※ 期限が空欄の場合、食品に応じた目安期限が自動でセットされます。</p>
+
+            <label class="toggle-row" style="margin-top: 4px;">
+              <span>追加したあとも続けて登録する</span>
+              <span class="switch">
+                <input type="checkbox" id="keepAddingInput" checked />
+                <span class="slider"></span>
+              </span>
+            </label>
+
+            <button type="submit" class="btn-submit">冷蔵庫に追加する</button>
+          </form>
+        </div>
+      </div>
 
       <!-- ==================== 編集モーダル ==================== -->
       <div id="editModal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">

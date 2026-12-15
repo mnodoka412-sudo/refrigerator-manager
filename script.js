@@ -40,6 +40,7 @@ let currentUser = null;
 let currentFilter = "all";
 let barcodeStream = null;
 let barcodeTimer = null;
+let selectedPresetCategory = null; // プリセットポップアップで選択中のカテゴリ
 
 // Service Worker登録
 if ("serviceWorker" in navigator) {
@@ -66,7 +67,6 @@ const DEFAULT_CATEGORIES = [
   "調味料・その他"
 ];
 
-// food_master.csv が読めない場合でも使える定番食品フォールバック
 const FALLBACK_MASTER_ITEMS = [
   { category: "野菜・果物", name: "にんじん", storage: "fridge", amountValue: 3, amountUnit: "本", expiryDays: 14 },
   { category: "野菜・果物", name: "トマト（大玉）", storage: "fridge", amountValue: 2, amountUnit: "個", expiryDays: 7 },
@@ -260,7 +260,7 @@ function recordFrequentItem(state, {
 }
 
 // ==========================================
-// CSVマスタ読込＆出力
+// CSVマスタ読込＆出力（設定画面から利用）
 // ==========================================
 function parseCsvLines(text) {
   const cleaned = text.replace(/^\uFEFF/, "");
@@ -307,87 +307,10 @@ async function loadCsvMaster() {
         localStorage.setItem("cachedCsvMaster", JSON.stringify(items));
       }
     }
-  } catch (_) {
-    // 読込失敗時は FALLBACK_MASTER_ITEMS を使用
-  }
-  renderMasterFoodChips();
+  } catch (_) {}
 }
 
-function fillAddFormWithPreset(entry) {
-  const nameInput = document.getElementById("itemName");
-  const storageInput = document.getElementById("itemStorage");
-  const categoryInput = document.getElementById("itemCategory");
-  const amountValueInput = document.getElementById("itemAmountValue");
-  const amountUnitInput = document.getElementById("itemAmountUnit");
-  const expiryInput = document.getElementById("itemExpiry");
-
-  if (nameInput) nameInput.value = entry.name || "";
-  if (storageInput) storageInput.value = normalizeStorageCode(entry.storage);
-  if (categoryInput && entry.category) categoryInput.value = entry.category;
-  if (amountValueInput) {
-    amountValueInput.value =
-      entry.amountValue !== "" && entry.amountValue !== undefined && entry.amountValue !== null
-        ? String(entry.amountValue)
-        : "";
-  }
-  if (amountUnitInput) amountUnitInput.value = entry.amountUnit || "";
-
-  if (expiryInput && typeof entry.expiryDays === "number" && entry.expiryDays >= 0) {
-    const d = new Date();
-    d.setDate(d.getDate() + Number(entry.expiryDays));
-    expiryInput.value = formatLocalDateStr(d);
-  }
-  showNotice(`「${entry.name}」を入力欄にセットしました。`);
-}
-
-function renderMasterFoodChips() {
-  const container = document.getElementById("masterFoodChips");
-  if (!container) return;
-
-  const filterSelect = document.getElementById("masterCategoryFilter");
-  const selectedCat = filterSelect ? filterSelect.value : "all";
-
-  const { frequentItems } = getState();
-  const mergedMap = new Map();
-
-  csvMasterItems.forEach((item) => {
-    mergedMap.set(item.name, item);
-  });
-  (frequentItems || []).forEach((item) => {
-    mergedMap.set(item.name, {
-      category: item.category || "調味料・その他",
-      name: item.name,
-      storage: normalizeStorageCode(item.storage),
-      amountValue: item.amountValue ?? "",
-      amountUnit: item.amountUnit || "",
-      expiryDays: typeof item.expiryDays === "number" ? item.expiryDays : null
-    });
-  });
-
-  const list = Array.from(mergedMap.values()).filter((item) => {
-    if (selectedCat === "all") return true;
-    return item.category === selectedCat;
-  });
-
-  container.innerHTML = "";
-  if (list.length === 0) {
-    container.innerHTML = `<span class="empty-hint">該当する定番食品がありません。</span>`;
-    return;
-  }
-
-  list.forEach((entry) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "preset-chip";
-    const storageTag = getStorageLabel(entry.storage);
-    const daysTag = typeof entry.expiryDays === "number" ? `/${entry.expiryDays}日` : "";
-    btn.textContent = `${entry.name}（${storageTag}${daysTag}）`;
-    btn.addEventListener("click", () => fillAddFormWithPreset(entry));
-    container.appendChild(btn);
-  });
-}
-
-function exportMergedMasterCsv() {
+function getMergedMasterItems() {
   const { frequentItems } = getState();
   const mergedMap = new Map();
 
@@ -409,18 +332,156 @@ function exportMergedMasterCsv() {
       expiryDays:
         typeof item.expiryDays === "number"
           ? item.expiryDays
-          : (existing?.expiryDays ?? "")
+          : (existing?.expiryDays ?? null)
     });
   });
 
+  return Array.from(mergedMap.values());
+}
+
+function applyPresetToFormAndOpenManual(entry) {
+  const nameInput = document.getElementById("itemName");
+  const storageInput = document.getElementById("itemStorage");
+  const categoryInput = document.getElementById("itemCategory");
+  const amountValueInput = document.getElementById("itemAmountValue");
+  const amountUnitInput = document.getElementById("itemAmountUnit");
+  const expiryInput = document.getElementById("itemExpiry");
+
+  if (nameInput) nameInput.value = entry.name || "";
+  if (storageInput) storageInput.value = normalizeStorageCode(entry.storage);
+  if (categoryInput && entry.category) categoryInput.value = entry.category;
+  if (amountValueInput) {
+    amountValueInput.value =
+      entry.amountValue !== "" && entry.amountValue !== undefined && entry.amountValue !== null
+        ? String(entry.amountValue)
+        : "";
+  }
+  if (amountUnitInput) amountUnitInput.value = entry.amountUnit || "";
+
+  if (expiryInput) {
+    if (typeof entry.expiryDays === "number" && entry.expiryDays >= 0) {
+      const d = new Date();
+      d.setDate(d.getDate() + Number(entry.expiryDays));
+      expiryInput.value = formatLocalDateStr(d);
+    } else {
+      expiryInput.value = "";
+    }
+  }
+
+  closePresetModal();
+  openManualAddModal();
+}
+
+// ==========================================
+// プリセットポップアップ（カテゴリ ＞ 商品名）
+// ==========================================
+function openPresetModal() {
+  selectedPresetCategory = null;
+  renderPresetModalContent();
+  const modal = document.getElementById("presetModal");
+  if (modal) modal.style.display = "flex";
+}
+
+function closePresetModal() {
+  const modal = document.getElementById("presetModal");
+  if (modal) modal.style.display = "none";
+}
+
+function renderPresetModalContent() {
+  const breadcrumb = document.getElementById("presetBreadcrumb");
+  const backBtn = document.getElementById("presetBackBtn");
+  const body = document.getElementById("presetModalBody");
+  if (!breadcrumb || !backBtn || !body) return;
+
+  const allItems = getMergedMasterItems();
+  body.innerHTML = "";
+
+  if (!selectedPresetCategory) {
+    breadcrumb.textContent = "① カテゴリを選択してください";
+    backBtn.style.display = "none";
+
+    DEFAULT_CATEGORIES.forEach((cat) => {
+      const count = allItems.filter((i) => (i.category || "調味料・その他") === cat).length;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "preset-chip";
+      btn.textContent = `${cat}（${count}件）`;
+      btn.addEventListener("click", () => {
+        selectedPresetCategory = cat;
+        renderPresetModalContent();
+      });
+      body.appendChild(btn);
+    });
+  } else {
+    breadcrumb.textContent = `② ${selectedPresetCategory} ＞ 商品名を選択`;
+    backBtn.style.display = "inline-block";
+
+    const itemsInCat = allItems.filter(
+      (i) => (i.category || "調味料・その他") === selectedPresetCategory
+    );
+
+    if (itemsInCat.length === 0) {
+      body.innerHTML = `<span class="empty-hint">このカテゴリの食品はありません。</span>`;
+      return;
+    }
+
+    itemsInCat.forEach((entry) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "preset-chip";
+      const storageTag = getStorageLabel(entry.storage);
+      const daysTag = typeof entry.expiryDays === "number" ? `/${entry.expiryDays}日` : "";
+      btn.textContent = `${entry.name}（${storageTag}${daysTag}）`;
+      btn.addEventListener("click", () => applyPresetToFormAndOpenManual(entry));
+      body.appendChild(btn);
+    });
+  }
+}
+
+document.getElementById("openPresetModalBtn")?.addEventListener("click", openPresetModal);
+document.getElementById("closePresetModalBtn")?.addEventListener("click", closePresetModal);
+document.getElementById("presetBackBtn")?.addEventListener("click", () => {
+  selectedPresetCategory = null;
+  renderPresetModalContent();
+});
+document.getElementById("presetModal")?.addEventListener("click", (e) => {
+  if (e.target.id === "presetModal") closePresetModal();
+});
+
+// ==========================================
+// 手動追加ポップアップ
+// ==========================================
+function openManualAddModal() {
+  const modal = document.getElementById("manualAddModal");
+  if (modal) modal.style.display = "flex";
+  setTimeout(() => document.getElementById("itemName")?.focus(), 50);
+}
+
+function closeManualAddModal() {
+  const modal = document.getElementById("manualAddModal");
+  if (modal) modal.style.display = "none";
+}
+
+document.getElementById("openManualModalBtn")?.addEventListener("click", () => {
+  openManualAddModal();
+});
+document.getElementById("closeManualAddModalBtn")?.addEventListener("click", closeManualAddModal);
+document.getElementById("manualAddModal")?.addEventListener("click", (e) => {
+  if (e.target.id === "manualAddModal") closeManualAddModal();
+});
+
+// ==========================================
+// CSV保存・読込（設定画面）
+// ==========================================
+function exportMergedMasterCsv() {
+  const mergedList = getMergedMasterItems();
   const rows = [
     ["No.", "カテゴリ", "食品名", "推奨保存場所", "標準数量", "単位", "消費期限目安日数"]
   ];
 
-  let idx = 1;
-  mergedMap.forEach((item) => {
+  mergedList.forEach((item, idx) => {
     rows.push([
-      idx++,
+      idx + 1,
       item.category,
       item.name,
       getStorageLabel(item.storage),
@@ -445,10 +506,9 @@ function exportMergedMasterCsv() {
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
-  showNotice("定番マスタ＋よく使う項目を food_master.csv として書き出しました。");
+  showNotice("定番マスタ＋よく使う項目を food_master.csv として保存しました。");
 }
 
-document.getElementById("masterCategoryFilter")?.addEventListener("change", renderMasterFoodChips);
 document.getElementById("exportMergedCsvBtn")?.addEventListener("click", exportMergedMasterCsv);
 
 document.getElementById("importCsvInput")?.addEventListener("change", async (e) => {
@@ -463,7 +523,6 @@ document.getElementById("importCsvInput")?.addEventListener("change", async (e) 
     }
     csvMasterItems = items;
     localStorage.setItem("cachedCsvMaster", JSON.stringify(items));
-    renderMasterFoodChips();
     showNotice(`CSVから ${items.length} 件の定番食品を読み込みました！`);
   } catch (err) {
     console.error(err);
@@ -1200,7 +1259,7 @@ function renderPresetChips() {
     const subInfo = [amountStr, daysStr].filter(Boolean).join(" / ");
 
     btn.textContent = subInfo ? `${entry.name} (${subInfo})` : entry.name;
-    btn.addEventListener("click", () => fillAddFormWithPreset(entry));
+    btn.addEventListener("click", () => applyPresetToFormAndOpenManual(entry));
     container.appendChild(btn);
   });
 }
@@ -1210,7 +1269,6 @@ function renderAll() {
   renderStockList();
   renderShoppingList();
   renderPresetChips();
-  renderMasterFoodChips();
 }
 
 async function addFridgeItem({
@@ -1329,6 +1387,7 @@ async function deleteShoppingItem(shoppingId) {
   await syncToCloud();
 }
 
+// ホームからの画面遷移
 document.getElementById("homeBarcodeBtn")?.addEventListener("click", () => {
   switchView("viewAdd");
   startBarcodeScanner();
@@ -1338,7 +1397,7 @@ document.getElementById("homeManualBtn")?.addEventListener("click", () => {
   switchView("viewAdd");
   const barcodeArea = document.getElementById("barcodeArea");
   if (barcodeArea) barcodeArea.style.display = "none";
-  document.getElementById("itemName")?.focus();
+  openManualAddModal();
 });
 
 document.getElementById("goStockFromHomeBtn")?.addEventListener("click", () => {
@@ -1354,6 +1413,7 @@ document.querySelectorAll(".pill").forEach((pill) => {
   });
 });
 
+// 手動追加フォーム送信（ポップアップ内）
 document.getElementById("itemForm")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   const nameInput = document.getElementById("itemName");
@@ -1391,6 +1451,7 @@ document.getElementById("itemForm")?.addEventListener("submit", async (e) => {
   if (keepAdding) {
     nameInput?.focus();
   } else {
+    closeManualAddModal();
     switchView("viewHome");
   }
 });
@@ -1483,14 +1544,13 @@ function handleDetectedJan(jan) {
     if (statusEl) {
       statusEl.textContent = `登録済み商品「${janMaster[cleanJan]}」を検出しました！`;
     }
+    openManualAddModal();
   } else {
-    if (nameInput) {
-      nameInput.value = "";
-      nameInput.focus();
-    }
+    if (nameInput) nameInput.value = "";
     if (statusEl) {
-      statusEl.textContent = `未登録コード (${cleanJan}) です。下の商品名を入力して登録してください。`;
+      statusEl.textContent = `未登録コード (${cleanJan}) です。手動追加から商品名を入力して登録してください。`;
     }
+    openManualAddModal();
   }
 }
 

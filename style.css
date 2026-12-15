@@ -990,3 +990,8 @@ input, select, textarea {
   font-size: 0.82rem;
   color: #666;
 }
+
+.modal-card {
+  max-height: 88vh;
+  overflow-y: auto;
+}
