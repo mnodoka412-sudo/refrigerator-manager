@@ -1216,10 +1216,57 @@ async function toggleShoppingChecked(shoppingId) {
   await syncToCloud();
 }
 
+async function toggleShoppingChecked(shoppingId) {
+  const state = getState();
+  const target = state.shoppingItems.find((s) => s.id === shoppingId);
+  if (!target) return;
+  target.checked = !Boolean(target.checked);
+  saveState(state);
+  renderShoppingList();
+  await syncToCloud();
+}
+
+async function batchBoughtToFridge() {
+  const state = getState();
+  const checkedItems = (state.shoppingItems || []).filter((s) => Boolean(s.checked));
+  if (checkedItems.length === 0) return;
+
+  // チェック済みを買い物リストから除外して保存
+  const checkedIds = new Set(checkedItems.map((s) => s.id));
+  state.shoppingItems = (state.shoppingItems || []).filter((s) => !checkedIds.has(s.id));
+  saveState(state);
+
+  // 各商品を在庫に追加（マスタ・履歴の保存場所や単位も引き継ぎ）
+  for (const target of checkedItems) {
+    const freq = (state.frequentItems || []).find((f) => f.name === target.name);
+    const fromCsv = csvMasterItems.find((m) => m.name === target.name);
+    await addFridgeItem({
+      name: target.name,
+      status: "plenty",
+      storage: freq?.storage || fromCsv?.storage || "fridge",
+      category: freq?.category || fromCsv?.category || "調味料・その他",
+      amountValue: freq?.amountValue ?? fromCsv?.amountValue ?? "",
+      amountUnit: freq?.amountUnit || fromCsv?.amountUnit || ""
+    });
+  }
+
+  renderAll();
+  await syncToCloud();
+  showNotice(`${checkedItems.length}件を在庫に追加しました！`);
+}
+
 function renderShoppingList() {
   const container = document.getElementById("shoppingList");
   if (!container) return;
   const { shoppingItems } = getState();
+
+  const checkedCount = (shoppingItems || []).filter((i) => Boolean(i.checked)).length;
+  const batchBtn = document.getElementById("batchBoughtToFridgeBtn");
+  const countSpan = document.getElementById("checkedShoppingCount");
+  if (batchBtn && countSpan) {
+    countSpan.textContent = String(checkedCount);
+    batchBtn.style.display = checkedCount > 0 ? "inline-flex" : "none";
+  }
 
   if (shoppingItems.length === 0) {
     container.innerHTML = `<div class="empty-placeholder">買うものリストは空です。</div>`;
@@ -1823,6 +1870,8 @@ quickAddShoppingForm?.addEventListener("submit", async (e) => {
   await addItemToShoppingList(name);
   closeQuickAddShoppingModal();
 });
+
+document.getElementById("batchBoughtToFridgeBtn")?.addEventListener("click", batchBoughtToFridge);
 
 async function initApp() {
   applySettingsToUI();
