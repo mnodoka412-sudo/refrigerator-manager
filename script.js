@@ -580,6 +580,7 @@ function renderStockList() {
         const urgencyClass = info.days !== null && info.days <= 0 ? "urgent" : info.days !== null && info.days <= threshold ? "soon" : "";
         const slot = document.createElement("div");
         slot.className = `shelf-item ${urgencyClass}`;
+        // 棚表示のカード内アクション例
         slot.innerHTML = `
           <div class="shelf-item-name">${escapeHtml(item.name)}</div>
           <span class="badge ${info.cls}">${info.text}</span>
@@ -587,11 +588,16 @@ function renderStockList() {
             ${item.status === "low" ? "残りわずか" : "十分ある"}${amountText ? ` (${escapeHtml(amountText)})` : ""}
           </span>
           <div class="shelf-item-actions">
-            <button class="mini-btn toggle-status" type="button" title="残量切替">残量</button>
+            <button class="mini-btn edit-item" type="button" title="編集">編集</button>
             <button class="mini-btn buy" type="button" title="買い物へ">🛒</button>
             <button class="mini-btn done" type="button" title="消費">消費</button>
+            <button class="mini-btn del-item" type="button" title="削除">×</button>
           </div>
         `;
+        slot.querySelector(".edit-item").addEventListener("click", () => openEditModal(item.id));
+        slot.querySelector(".buy").addEventListener("click", () => moveItemToShopping(item.id, false));
+        slot.querySelector(".done").addEventListener("click", () => consumeItem(item.id));
+        slot.querySelector(".del-item").addEventListener("click", () => deleteFridgeItem(item.id));
         slot.querySelector(".toggle-status").addEventListener("click", () => toggleStockStatus(item.id));
         slot.querySelector(".buy").addEventListener("click", () => moveItemToShopping(item.id, false));
         slot.querySelector(".done").addEventListener("click", () => consumeItem(item.id));
@@ -646,6 +652,97 @@ function renderStockList() {
   });
 }
 
+function openEditModal(id) {
+  const { fridgeItems } = getState();
+  const item = fridgeItems.find((i) => i.id === id);
+  if (!item) return;
+
+  document.getElementById("editItemId").value = item.id;
+  document.getElementById("editItemName").value = item.name || "";
+  document.getElementById("editItemStorage").value = item.storage === "freezer" ? "freezer" : "fridge";
+  document.getElementById("editItemCategory").value = item.category || "調味料・その他";
+  document.getElementById("editItemStatus").value = item.status === "low" ? "low" : "plenty";
+  document.getElementById("editItemExpiry").value = item.expiry || "";
+  document.getElementById("editItemAmountValue").value =
+    item.amountValue !== "" && item.amountValue !== undefined && item.amountValue !== null ? item.amountValue : "";
+  document.getElementById("editItemAmountUnit").value = item.amountUnit || "";
+
+  document.getElementById("editModal").style.display = "flex";
+}
+
+function closeEditModal() {
+  const modal = document.getElementById("editModal");
+  if (modal) modal.style.display = "none";
+}
+
+async function updateFridgeItem(updated) {
+  const state = getState();
+  const target = state.fridgeItems.find((i) => i.id === updated.id);
+  if (!target) return;
+
+  target.name = updated.name;
+  target.storage = updated.storage === "freezer" ? "freezer" : "fridge";
+  target.category = updated.category || "調味料・その他";
+  target.status = updated.status === "low" ? "low" : "plenty";
+  target.expiry = updated.expiry || "";
+  target.isEstimated = false;
+  target.amountValue = updated.amountValue === "" ? "" : Number(updated.amountValue);
+  target.amountUnit = updated.amountUnit || "";
+
+  if (updated.expiry) {
+    const days = getDaysUntil(updated.expiry);
+    if (days !== null && days >= 0) {
+      state.customExpiryMaster[updated.name] = days;
+    }
+  }
+
+  saveState(state);
+  renderAll();
+  await syncToCloud();
+  showNotice(`「${updated.name}」を更新しました。`);
+}
+
+async function deleteFridgeItem(id) {
+  const state = getState();
+  const target = state.fridgeItems.find((i) => i.id === id);
+  state.fridgeItems = state.fridgeItems.filter((i) => i.id !== id);
+  saveState(state);
+  renderAll();
+  await syncToCloud();
+  if (target) showNotice(`「${target.name}」を削除しました。`);
+}
+
+document.getElementById("closeEditModalBtn")?.addEventListener("click", closeEditModal);
+document.getElementById("editModal")?.addEventListener("click", (e) => {
+  if (e.target.id === "editModal") closeEditModal();
+});
+
+document.getElementById("editForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = document.getElementById("editItemId").value;
+  const name = document.getElementById("editItemName").value.trim();
+  if (!id || !name) return;
+
+  await updateFridgeItem({
+    id,
+    name,
+    storage: document.getElementById("editItemStorage").value,
+    category: document.getElementById("editItemCategory").value,
+    status: document.getElementById("editItemStatus").value,
+    expiry: document.getElementById("editItemExpiry").value,
+    amountValue: document.getElementById("editItemAmountValue").value.trim(),
+    amountUnit: document.getElementById("editItemAmountUnit").value
+  });
+  closeEditModal();
+});
+
+document.getElementById("deleteEditItemBtn")?.addEventListener("click", async () => {
+  const id = document.getElementById("editItemId").value;
+  if (!id) return;
+  await deleteFridgeItem(id);
+  closeEditModal();
+});
+
 function renderShoppingList() {
   const container = document.getElementById("shoppingList");
   const { shoppingItems } = getState();
@@ -659,15 +756,30 @@ function renderShoppingList() {
   shoppingItems.forEach((item) => {
     const card = document.createElement("div");
     card.className = "item-card";
-    card.innerHTML = `
-      <div class="item-info">
-        <span class="item-title">${escapeHtml(item.name)}</span>
-      </div>
-      <div class="item-actions">
-        <button class="mini-btn done" type="button">購入→冷蔵庫へ</button>
-        <button class="mini-btn del" type="button">削除</button>
-      </div>
-    `;
+    // リスト表示のカード内アクション例
+card.innerHTML = `
+  <div class="item-info">
+    <span class="item-title">${escapeHtml(item.name)}</span>
+    <div class="item-meta">
+      <span class="badge ${item.status === "low" ? "badge-low" : "badge-plenty"}">
+        ${item.status === "low" ? "残りわずか" : "十分ある"}
+      </span>
+      ${amountText ? `<span class="badge badge-amount">${escapeHtml(amountText)}</span>` : ""}
+      <span class="badge badge-amount">${escapeHtml(storageText)}</span>
+      <span class="badge ${info.cls}">${info.text}</span>
+    </div>
+  </div>
+  <div class="item-actions">
+    <button class="mini-btn edit-item" type="button">編集</button>
+    <button class="mini-btn buy" type="button">🛒</button>
+    <button class="mini-btn done" type="button">消費</button>
+    <button class="mini-btn del-item" type="button">削除</button>
+  </div>
+`;
+card.querySelector(".edit-item").addEventListener("click", () => openEditModal(item.id));
+card.querySelector(".buy").addEventListener("click", () => moveItemToShopping(item.id, false));
+card.querySelector(".done").addEventListener("click", () => consumeItem(item.id));
+card.querySelector(".del-item").addEventListener("click", () => deleteFridgeItem(item.id));
     card.querySelector(".done").addEventListener("click", () => boughtToFridge(item.id));
     card.querySelector(".del").addEventListener("click", () => deleteShoppingItem(item.id));
     container.appendChild(card);
@@ -859,6 +971,15 @@ document.getElementById("itemForm").addEventListener("submit", async (e) => {
   if (amountUnitInput) amountUnitInput.value = "";
   showNotice(`「${name}」を冷蔵庫に追加しました！`);
   switchView("viewHome");
+
+  const keepAdding = document.getElementById("keepAddingInput")?.checked ?? false;
+  showNotice(`「${name}」を冷蔵庫に追加しました！`);
+
+  if (keepAdding) {
+    nameInput.focus();
+  } else {
+    switchView("viewHome");
+  }
 });
 
 // 買い物リスト追加フォーム
