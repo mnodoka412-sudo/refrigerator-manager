@@ -1404,17 +1404,6 @@ document.getElementById("goStockFromHomeBtn")?.addEventListener("click", () => {
   switchView("viewStock");
 });
 
-document.getElementById("fabHomeAddBtn")?.addEventListener("click", () => {
-  switchView("viewAdd");
-});
-
-document.getElementById("fabStockAddBtn")?.addEventListener("click", () => {
-  switchView("viewAdd");
-});
-
-document.getElementById("fabShoppingAddBtn")?.addEventListener("click", () => {
-  switchView("viewAdd");
-});
 
 document.querySelectorAll(".pill").forEach((pill) => {
   pill.addEventListener("click", () => {
@@ -1585,6 +1574,109 @@ return String(str)
 .replaceAll(">", "&gt;")
 .replaceAll('"', "&quot;");
 }
+
+// ==========================================
+// FAB ポップアップ制御（画面遷移なし・その場で追加）
+// ==========================================
+const quickAddFoodModal = document.getElementById("quickAddFoodModal");
+const quickAddFoodForm = document.getElementById("quickAddFoodForm");
+const closeQuickAddFoodBtn = document.getElementById("closeQuickAddFoodBtn");
+const cancelQuickAddFoodBtn = document.getElementById("cancelQuickAddFoodBtn");
+
+const quickAddShoppingModal = document.getElementById("quickAddShoppingModal");
+const quickAddShoppingForm = document.getElementById("quickAddShoppingForm");
+const closeQuickAddShoppingBtn = document.getElementById("closeQuickAddShoppingBtn");
+const cancelQuickAddShoppingBtn = document.getElementById("cancelQuickAddShoppingBtn");
+
+function openQuickAddFoodModal() {
+  if (!quickAddFoodModal) return;
+  quickAddFoodForm?.reset();
+  quickAddFoodModal.style.display = "flex";
+  setTimeout(() => document.getElementById("quickFoodName")?.focus(), 50);
+}
+
+function closeQuickAddFoodModal() {
+  if (!quickAddFoodModal) return;
+  quickAddFoodModal.style.display = "none";
+}
+
+function openQuickAddShoppingModal() {
+  if (!quickAddShoppingModal) return;
+  quickAddShoppingForm?.reset();
+  quickAddShoppingModal.style.display = "flex";
+  setTimeout(() => document.getElementById("quickShoppingName")?.focus(), 50);
+}
+
+function closeQuickAddShoppingModal() {
+  if (!quickAddShoppingModal) return;
+  quickAddShoppingModal.style.display = "none";
+}
+
+// ホーム・冷蔵庫画面のFAB → その場で食品追加ポップアップ
+document.getElementById("fabHomeAddBtn")?.addEventListener("click", openQuickAddFoodModal);
+document.getElementById("fabStockAddBtn")?.addEventListener("click", openQuickAddFoodModal);
+
+// 買い物リスト画面のFAB → その場で買い物リスト追加ポップアップ
+document.getElementById("fabShoppingAddBtn")?.addEventListener("click", openQuickAddShoppingModal);
+
+// 閉じる・背景クリック
+closeQuickAddFoodBtn?.addEventListener("click", closeQuickAddFoodModal);
+cancelQuickAddFoodBtn?.addEventListener("click", closeQuickAddFoodModal);
+quickAddFoodModal?.addEventListener("click", (e) => {
+  if (e.target === quickAddFoodModal) closeQuickAddFoodModal();
+});
+
+closeQuickAddShoppingBtn?.addEventListener("click", closeQuickAddShoppingModal);
+cancelQuickAddShoppingBtn?.addEventListener("click", closeQuickAddShoppingModal);
+quickAddShoppingModal?.addEventListener("click", (e) => {
+  if (e.target === quickAddShoppingModal) closeQuickAddShoppingModal();
+});
+
+// 食品追加ポップアップ送信（追加後も今の画面のまま維持）
+quickAddFoodForm?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = document.getElementById("quickFoodName")?.value.trim() || "";
+  if (!name) return;
+
+  const storage = document.getElementById("quickFoodStorage")?.value || "fridge";
+  const category = document.getElementById("quickFoodCategory")?.value || "調味料・その他";
+  const status = document.getElementById("quickFoodStatus")?.value || "plenty";
+  const expiry = document.getElementById("quickFoodExpiry")?.value || "";
+  const amountValue = document.getElementById("quickFoodAmountValue")?.value.trim() || "";
+  const amountUnit = document.getElementById("quickFoodAmountUnit")?.value || "";
+
+  await addFridgeItem({
+    name,
+    storage,
+    category,
+    status,
+    expiry,
+    amountValue,
+    amountUnit
+  });
+
+  closeQuickAddFoodModal();
+  showNotice(`「${name}」を在庫に追加しました！`);
+});
+
+// 買い物リスト追加ポップアップ送信（追加後も買い物リスト画面のまま維持）
+quickAddShoppingForm?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = document.getElementById("quickShoppingName")?.value.trim() || "";
+  if (!name) return;
+
+  const state = getState();
+  state.shoppingItems.unshift({
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    name
+  });
+  saveState(state);
+  renderAll();
+  await syncToCloud();
+
+  closeQuickAddShoppingModal();
+  showNotice(`「${name}」を買い物リストに追加しました！`);
+});
 
 async function initApp() {
   applySettingsToUI();
