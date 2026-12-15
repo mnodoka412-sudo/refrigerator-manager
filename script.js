@@ -40,7 +40,6 @@ let currentUser = null;
 let currentFilter = "all";
 let barcodeStream = null;
 let barcodeTimer = null;
-let csvMasterItems = []; // food_master.csv から読み込んだ定番食品リスト
 
 // Service Worker登録
 if ("serviceWorker" in navigator) {
@@ -55,8 +54,8 @@ const DEFAULT_SETTINGS = {
   theme: "sky",
   notifyEnabled: false,
   notifyDays: 3,
-  stockViewMode: "list",     // "list" または "shelf"
-  stockGroupBy: "expiry"     // "expiry" | "category" | "storage"
+  stockViewMode: "list",
+  stockGroupBy: "expiry"
 };
 
 const DEFAULT_CATEGORIES = [
@@ -66,6 +65,87 @@ const DEFAULT_CATEGORIES = [
   "穀類・麺類",
   "調味料・その他"
 ];
+
+// food_master.csv が読めない場合でも使える定番食品フォールバック
+const FALLBACK_MASTER_ITEMS = [
+  { category: "野菜・果物", name: "にんじん", storage: "fridge", amountValue: 3, amountUnit: "本", expiryDays: 14 },
+  { category: "野菜・果物", name: "トマト（大玉）", storage: "fridge", amountValue: 2, amountUnit: "個", expiryDays: 7 },
+  { category: "野菜・果物", name: "ミニトマト", storage: "fridge", amountValue: 1, amountUnit: "パック", expiryDays: 7 },
+  { category: "野菜・果物", name: "キャベツ（1玉）", storage: "fridge", amountValue: 1, amountUnit: "個", expiryDays: 14 },
+  { category: "野菜・果物", name: "カットキャベツ（千切り）", storage: "fridge", amountValue: 1, amountUnit: "袋", expiryDays: 3 },
+  { category: "野菜・果物", name: "レタス", storage: "fridge", amountValue: 1, amountUnit: "個", expiryDays: 7 },
+  { category: "野菜・果物", name: "きゅうり", storage: "fridge", amountValue: 3, amountUnit: "本", expiryDays: 7 },
+  { category: "野菜・果物", name: "たまねぎ", storage: "room", amountValue: 3, amountUnit: "個", expiryDays: 30 },
+  { category: "野菜・果物", name: "じゃがいも", storage: "room", amountValue: 4, amountUnit: "個", expiryDays: 30 },
+  { category: "野菜・果物", name: "さつまいも", storage: "room", amountValue: 2, amountUnit: "本", expiryDays: 30 },
+  { category: "野菜・果物", name: "ほうれん草", storage: "fridge", amountValue: 1, amountUnit: "袋", expiryDays: 5 },
+  { category: "野菜・果物", name: "小松菜", storage: "fridge", amountValue: 1, amountUnit: "袋", expiryDays: 5 },
+  { category: "野菜・果物", name: "もやし", storage: "fridge", amountValue: 1, amountUnit: "袋", expiryDays: 3 },
+  { category: "野菜・果物", name: "長ねぎ", storage: "fridge", amountValue: 2, amountUnit: "本", expiryDays: 10 },
+  { category: "野菜・果物", name: "万能ねぎ（小ねぎ）", storage: "fridge", amountValue: 1, amountUnit: "束", expiryDays: 5 },
+  { category: "野菜・果物", name: "ピーマン", storage: "fridge", amountValue: 1, amountUnit: "袋", expiryDays: 10 },
+  { category: "野菜・果物", name: "なす", storage: "fridge", amountValue: 3, amountUnit: "本", expiryDays: 7 },
+  { category: "野菜・果物", name: "ブロッコリー", storage: "fridge", amountValue: 1, amountUnit: "株", expiryDays: 5 },
+  { category: "野菜・果物", name: "大根", storage: "fridge", amountValue: 1, amountUnit: "本", expiryDays: 14 },
+  { category: "野菜・果物", name: "しめじ", storage: "fridge", amountValue: 1, amountUnit: "パック", expiryDays: 7 },
+  { category: "野菜・果物", name: "えのきだけ", storage: "fridge", amountValue: 1, amountUnit: "袋", expiryDays: 7 },
+  { category: "野菜・果物", name: "しいたけ", storage: "fridge", amountValue: 1, amountUnit: "パック", expiryDays: 5 },
+  { category: "肉・魚・卵", name: "鶏むね肉", storage: "fridge", amountValue: 300, amountUnit: "g", expiryDays: 3 },
+  { category: "肉・魚・卵", name: "鶏もも肉", storage: "fridge", amountValue: 300, amountUnit: "g", expiryDays: 3 },
+  { category: "肉・魚・卵", name: "鶏ささみ", storage: "fridge", amountValue: 200, amountUnit: "g", expiryDays: 3 },
+  { category: "肉・魚・卵", name: "鶏ひき肉", storage: "fridge", amountValue: 200, amountUnit: "g", expiryDays: 2 },
+  { category: "肉・魚・卵", name: "豚こま切れ肉", storage: "fridge", amountValue: 300, amountUnit: "g", expiryDays: 3 },
+  { category: "肉・魚・卵", name: "豚バラ薄切り肉", storage: "fridge", amountValue: 250, amountUnit: "g", expiryDays: 3 },
+  { category: "肉・魚・卵", name: "豚ひき肉", storage: "fridge", amountValue: 200, amountUnit: "g", expiryDays: 2 },
+  { category: "肉・魚・卵", name: "合いびき肉", storage: "fridge", amountValue: 250, amountUnit: "g", expiryDays: 2 },
+  { category: "肉・魚・卵", name: "牛こま切れ肉", storage: "fridge", amountValue: 250, amountUnit: "g", expiryDays: 3 },
+  { category: "肉・魚・卵", name: "生鮭切り身", storage: "fridge", amountValue: 2, amountUnit: "枚", expiryDays: 3 },
+  { category: "肉・魚・卵", name: "さば切り身", storage: "fridge", amountValue: 2, amountUnit: "枚", expiryDays: 3 },
+  { category: "肉・魚・卵", name: "卵（M〜Lサイズ）", storage: "fridge", amountValue: 10, amountUnit: "個", expiryDays: 14 },
+  { category: "肉・魚・卵", name: "ウインナーソーセージ", storage: "fridge", amountValue: 1, amountUnit: "袋", expiryDays: 10 },
+  { category: "乳製品・日配", name: "牛乳（成分無調整）", storage: "fridge", amountValue: 1000, amountUnit: "mL", expiryDays: 7 },
+  { category: "乳製品・日配", name: "豆乳", storage: "fridge", amountValue: 1000, amountUnit: "mL", expiryDays: 14 },
+  { category: "乳製品・日配", name: "プレーンヨーグルト", storage: "fridge", amountValue: 400, amountUnit: "g", expiryDays: 10 },
+  { category: "乳製品・日配", name: "スライスチーズ", storage: "fridge", amountValue: 7, amountUnit: "枚", expiryDays: 60 },
+  { category: "乳製品・日配", name: "ピザ用とろけるチーズ", storage: "fridge", amountValue: 1, amountUnit: "袋", expiryDays: 21 },
+  { category: "乳製品・日配", name: "バター", storage: "fridge", amountValue: 200, amountUnit: "g", expiryDays: 90 },
+  { category: "乳製品・日配", name: "木綿豆腐", storage: "fridge", amountValue: 1, amountUnit: "丁", expiryDays: 5 },
+  { category: "乳製品・日配", name: "絹ごし豆腐", storage: "fridge", amountValue: 1, amountUnit: "丁", expiryDays: 5 },
+  { category: "乳製品・日配", name: "納豆（3パック）", storage: "fridge", amountValue: 3, amountUnit: "パック", expiryDays: 7 },
+  { category: "穀類・麺類", name: "精白米（開封後・常温保存）", storage: "room", amountValue: 5, amountUnit: "kg", expiryDays: 30 },
+  { category: "穀類・麺類", name: "無洗米（常温保存）", storage: "room", amountValue: 5, amountUnit: "kg", expiryDays: 30 },
+  { category: "穀類・麺類", name: "パックご飯", storage: "room", amountValue: 3, amountUnit: "個", expiryDays: 180 },
+  { category: "穀類・麺類", name: "冷凍ご飯", storage: "freezer", amountValue: 4, amountUnit: "個", expiryDays: 30 },
+  { category: "穀類・麺類", name: "パスタ（スパゲッティ・乾麺）", storage: "room", amountValue: 500, amountUnit: "g", expiryDays: 365 },
+  { category: "穀類・麺類", name: "そうめん（乾麺）", storage: "room", amountValue: 500, amountUnit: "g", expiryDays: 365 },
+  { category: "穀類・麺類", name: "ひやむぎ（乾麺）", storage: "room", amountValue: 500, amountUnit: "g", expiryDays: 365 },
+  { category: "穀類・麺類", name: "そば（乾麺）", storage: "room", amountValue: 300, amountUnit: "g", expiryDays: 270 },
+  { category: "穀類・麺類", name: "うどん（乾麺）", storage: "room", amountValue: 300, amountUnit: "g", expiryDays: 365 },
+  { category: "穀類・麺類", name: "ゆでうどん・焼きそば麺", storage: "fridge", amountValue: 3, amountUnit: "玉", expiryDays: 7 },
+  { category: "穀類・麺類", name: "冷凍うどん", storage: "freezer", amountValue: 5, amountUnit: "玉", expiryDays: 180 },
+  { category: "穀類・麺類", name: "食パン", storage: "room", amountValue: 6, amountUnit: "枚", expiryDays: 4 },
+  { category: "調味料・その他", name: "濃口しょうゆ（開封後・冷蔵）", storage: "fridge", amountValue: 1000, amountUnit: "mL", expiryDays: 90 },
+  { category: "調味料・その他", name: "料理酒", storage: "room", amountValue: 1000, amountUnit: "mL", expiryDays: 180 },
+  { category: "調味料・その他", name: "本みりん", storage: "room", amountValue: 1000, amountUnit: "mL", expiryDays: 180 },
+  { category: "調味料・その他", name: "穀物酢・米酢", storage: "room", amountValue: 500, amountUnit: "mL", expiryDays: 365 },
+  { category: "調味料・その他", name: "砂糖", storage: "room", amountValue: 1000, amountUnit: "g", expiryDays: 730 },
+  { category: "調味料・その他", name: "食塩", storage: "room", amountValue: 500, amountUnit: "g", expiryDays: 730 },
+  { category: "調味料・その他", name: "味噌", storage: "fridge", amountValue: 750, amountUnit: "g", expiryDays: 120 },
+  { category: "調味料・その他", name: "サラダ油", storage: "room", amountValue: 1000, amountUnit: "g", expiryDays: 365 },
+  { category: "調味料・その他", name: "ごま油", storage: "room", amountValue: 200, amountUnit: "g", expiryDays: 365 },
+  { category: "調味料・その他", name: "オリーブオイル", storage: "room", amountValue: 400, amountUnit: "g", expiryDays: 365 },
+  { category: "調味料・その他", name: "マヨネーズ", storage: "fridge", amountValue: 450, amountUnit: "g", expiryDays: 90 },
+  { category: "調味料・その他", name: "トマトケチャップ", storage: "fridge", amountValue: 500, amountUnit: "g", expiryDays: 90 },
+  { category: "調味料・その他", name: "中濃ソース・ウスターソース", storage: "room", amountValue: 500, amountUnit: "mL", expiryDays: 180 },
+  { category: "調味料・その他", name: "めんつゆ", storage: "fridge", amountValue: 500, amountUnit: "mL", expiryDays: 60 },
+  { category: "調味料・その他", name: "ぽん酢しょうゆ", storage: "fridge", amountValue: 360, amountUnit: "mL", expiryDays: 90 },
+  { category: "調味料・その他", name: "顆粒和風だし", storage: "room", amountValue: 120, amountUnit: "g", expiryDays: 365 },
+  { category: "調味料・その他", name: "鶏ガラスープの素", storage: "room", amountValue: 110, amountUnit: "g", expiryDays: 365 },
+  { category: "調味料・その他", name: "コンソメ", storage: "room", amountValue: 100, amountUnit: "g", expiryDays: 365 },
+  { category: "調味料・その他", name: "おろしにんにく・しょうがチューブ", storage: "fridge", amountValue: 1, amountUnit: "本", expiryDays: 60 }
+];
+
+let csvMasterItems = [...FALLBACK_MASTER_ITEMS];
 
 function safeJsonParse(key, fallback) {
   try {
@@ -97,7 +177,6 @@ function getStorageLabel(storage) {
   return "冷蔵";
 }
 
-// データ読み書き
 function getState() {
   return {
     fridgeItems: safeJsonParse("fridgeItems", []),
@@ -127,7 +206,6 @@ function saveState(state) {
   );
 }
 
-// ユーザーごとによく使う項目を記録・更新
 function recordFrequentItem(state, {
   name,
   expiry = "",
@@ -182,7 +260,7 @@ function recordFrequentItem(state, {
 }
 
 // ==========================================
-// CSVマスタ（food_master.csv）の読み込み＆マージ出力
+// CSVマスタ読込＆出力
 // ==========================================
 function parseCsvLines(text) {
   const cleaned = text.replace(/^\uFEFF/, "");
@@ -229,8 +307,8 @@ async function loadCsvMaster() {
         localStorage.setItem("cachedCsvMaster", JSON.stringify(items));
       }
     }
-  } catch (err) {
-    console.warn("food_master.csv の初期読み込みスキップ:", err);
+  } catch (_) {
+    // 読込失敗時は FALLBACK_MASTER_ITEMS を使用
   }
   renderMasterFoodChips();
 }
@@ -259,6 +337,7 @@ function fillAddFormWithPreset(entry) {
     d.setDate(d.getDate() + Number(entry.expiryDays));
     expiryInput.value = formatLocalDateStr(d);
   }
+  showNotice(`「${entry.name}」を入力欄にセットしました。`);
 }
 
 function renderMasterFoodChips() {
@@ -268,7 +347,6 @@ function renderMasterFoodChips() {
   const filterSelect = document.getElementById("masterCategoryFilter");
   const selectedCat = filterSelect ? filterSelect.value : "all";
 
-  // 元のCSVマスタにユーザーのよく使う項目を統合（同じ食品名はユーザーの記録を優先）
   const { frequentItems } = getState();
   const mergedMap = new Map();
 
@@ -293,7 +371,7 @@ function renderMasterFoodChips() {
 
   container.innerHTML = "";
   if (list.length === 0) {
-    container.innerHTML = `<span class="empty-hint">表示できる定番食品がありません（CSVファイル読込から読み込めます）。</span>`;
+    container.innerHTML = `<span class="empty-hint">該当する定番食品がありません。</span>`;
     return;
   }
 
@@ -309,7 +387,6 @@ function renderMasterFoodChips() {
   });
 }
 
-// CSVマスタ＋ユーザーのよく使う項目を結合してCSVダウンロード（ファイルへ追加保存用）
 function exportMergedMasterCsv() {
   const { frequentItems } = getState();
   const mergedMap = new Map();
@@ -368,7 +445,7 @@ function exportMergedMasterCsv() {
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
-  showNotice("定番マスタとよく使う項目を合わせた food_master.csv を書き出しました。");
+  showNotice("定番マスタ＋よく使う項目を food_master.csv として書き出しました。");
 }
 
 document.getElementById("masterCategoryFilter")?.addEventListener("change", renderMasterFoodChips);
@@ -381,7 +458,7 @@ document.getElementById("importCsvInput")?.addEventListener("change", async (e) 
     const text = await file.text();
     const items = parseCsvLines(text);
     if (items.length === 0) {
-      showNotice("CSVから食品データを読み取れませんでした。形式を確認してください。");
+      showNotice("CSVから食品データを読み取れませんでした。");
       return;
     }
     csvMasterItems = items;
@@ -464,7 +541,6 @@ function showNotice(msg) {
   }, 4000);
 }
 
-// サイドバー開閉
 function openSidebar() {
   sidebar?.classList.add("active");
   sidebarOverlay?.classList.add("active");
@@ -490,7 +566,6 @@ sidebarNavBtns.forEach((btn) => {
   btn.addEventListener("click", () => switchView(btn.dataset.target));
 });
 
-// 設定反映（スタイル・通知）
 function applySettingsToUI() {
   const { settings } = getState();
   const theme = settings.theme || "sky";
@@ -597,7 +672,7 @@ document.getElementById("testNotifyBtn")?.addEventListener("click", () => {
     return;
   }
   if ("Notification" in window && Notification.permission === "granted") {
-    new Notification("食材ストック管理", {
+    new Notification("冷蔵庫ストック", {
       body: `期限通知テスト（${settings.notifyDays}日前までの食品をお知らせします）`
     });
   } else {
@@ -605,7 +680,6 @@ document.getElementById("testNotifyBtn")?.addEventListener("click", () => {
   }
 });
 
-// 認証・同期
 function updateStatusText() {
   const online = navigator.onLine;
   if (!syncStatus) return;
@@ -1101,7 +1175,6 @@ function renderShoppingList() {
   });
 }
 
-// ユーザーごとの「よく使う項目」チップ描画
 function renderPresetChips() {
   const container = document.getElementById("presetChips");
   if (!container) return;
@@ -1140,7 +1213,6 @@ function renderAll() {
   renderMasterFoodChips();
 }
 
-// 在庫・買い物操作
 async function addFridgeItem({
   name,
   status = "plenty",
@@ -1257,7 +1329,6 @@ async function deleteShoppingItem(shoppingId) {
   await syncToCloud();
 }
 
-// ホームからの画面遷移
 document.getElementById("homeBarcodeBtn")?.addEventListener("click", () => {
   switchView("viewAdd");
   startBarcodeScanner();
@@ -1274,7 +1345,6 @@ document.getElementById("goStockFromHomeBtn")?.addEventListener("click", () => {
   switchView("viewStock");
 });
 
-// フィルター切替
 document.querySelectorAll(".pill").forEach((pill) => {
   pill.addEventListener("click", () => {
     document.querySelectorAll(".pill").forEach((p) => p.classList.remove("active"));
@@ -1284,7 +1354,6 @@ document.querySelectorAll(".pill").forEach((pill) => {
   });
 });
 
-// 手動追加フォーム送信
 document.getElementById("itemForm")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   const nameInput = document.getElementById("itemName");
@@ -1326,7 +1395,6 @@ document.getElementById("itemForm")?.addEventListener("submit", async (e) => {
   }
 });
 
-// 買い物リスト追加フォーム
 document.getElementById("shoppingForm")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   const input = document.getElementById("shoppingInput");
@@ -1343,7 +1411,6 @@ document.getElementById("shoppingForm")?.addEventListener("submit", async (e) =>
   await syncToCloud();
 });
 
-// バーコード読み取り
 async function startBarcodeScanner() {
   const area = document.getElementById("barcodeArea");
   const video = document.getElementById("barcodeVideo");
