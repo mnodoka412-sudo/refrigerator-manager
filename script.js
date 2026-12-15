@@ -1282,16 +1282,6 @@ async function toggleShoppingChecked(shoppingId) {
   await syncToCloud();
 }
 
-async function toggleShoppingChecked(shoppingId) {
-  const state = getState();
-  const target = state.shoppingItems.find((s) => s.id === shoppingId);
-  if (!target) return;
-  target.checked = !Boolean(target.checked);
-  saveState(state);
-  renderShoppingList();
-  await syncToCloud();
-}
-
 async function batchBoughtToFridge() {
   const state = getState();
   const checkedItems = (state.shoppingItems || []).filter((s) => Boolean(s.checked));
@@ -1536,7 +1526,6 @@ document.getElementById("goStockFromHomeBtn")?.addEventListener("click", () => {
   switchView("viewStock");
 });
 
-
 document.querySelectorAll(".pill").forEach((pill) => {
   pill.addEventListener("click", () => {
     document.querySelectorAll(".pill").forEach((p) => p.classList.remove("active"));
@@ -1589,25 +1578,42 @@ document.getElementById("itemForm")?.addEventListener("submit", async (e) => {
   }
 });
 
+function withTimeout(promise, ms, message) {
+  let timerId = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timerId = setTimeout(() => {
+      reject(new Error(message || "タイムアウトしました"));
+    }, ms);
+  });
+
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timerId) clearTimeout(timerId);
+  });
+}
+
 async function loadZxingLibrary() {
   if (window.ZXing && window.ZXing.BrowserMultiFormatReader) {
     return window.ZXing;
   }
-  await new Promise((resolve, reject) => {
-    const existing = document.querySelector('script[data-zxing="true"]');
-    if (existing) {
-      existing.addEventListener("load", resolve, { once: true });
-      existing.addEventListener("error", reject, { once: true });
-      return;
-    }
-    const script = document.createElement("script");
-    script.src = "https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js";
-    script.async = true;
-    script.dataset.zxing = "true";
-    script.onload = resolve;
-    script.onerror = reject;
-    document.head.appendChild(script);
-  });
+  await withTimeout(
+    new Promise((resolve, reject) => {
+      const existing = document.querySelector('script[data-zxing="true"]');
+      if (existing) {
+        existing.addEventListener("load", resolve, { once: true });
+        existing.addEventListener("error", reject, { once: true });
+        return;
+      }
+      const script = document.createElement("script");
+      script.src = "https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js";
+      script.async = true;
+      script.dataset.zxing = "true";
+      script.onload = resolve;
+      script.onerror = reject;
+      document.head.appendChild(script);
+    }),
+    8000,
+    "ZXingライブラリの読み込みがタイムアウトしました"
+  );
   return window.ZXing;
 }
 
@@ -1619,6 +1625,7 @@ async function startBarcodeScanner() {
 
   stopBarcodeScanner();
   area.style.display = "block";
+  status.textContent = "カメラを起動準備中...";
 
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     status.textContent = "このブラウザはカメラ起動に未対応です。下のJANコード手入力を使えます。";
@@ -1626,16 +1633,21 @@ async function startBarcodeScanner() {
   }
 
   try {
-    barcodeStream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        facingMode: { ideal: "environment" },
-        width: { ideal: 1280 },
-        height: { ideal: 720 }
-      }
-    });
+    barcodeStream = await withTimeout(
+      navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        }
+      }),
+      10000,
+      "カメラの応答がタイムアウトしました"
+    );
+
     video.srcObject = barcodeStream;
     video.setAttribute("playsinline", "true");
-    await video.play();
+    await withTimeout(video.play(), 8000, "カメラ映像の再生がタイムアウトしました");
 
     if ("BarcodeDetector" in window) {
       const detector = new window.BarcodeDetector({
@@ -1666,8 +1678,9 @@ async function startBarcodeScanner() {
     });
   } catch (err) {
     console.warn("カメラ起動エラー:", err);
+    stopBarcodeScanner();
     status.textContent =
-      "カメラを起動できませんでした（権限確認またはJANコード手入力をご利用ください）。";
+      "カメラを起動できませんでした（権限確認・再読み込み・JANコード手入力をご利用ください）。";
   }
 }
 
@@ -1681,17 +1694,6 @@ function stopBarcodeScanner() {
       zxingReader.reset();
     } catch (_) {}
     zxingReader = null;
-  }
-  if (barcodeStream) {
-    barcodeStream.getTracks().forEach((t) => t.stop());
-    barcodeStream = null;
-  }
-}
-
-function stopBarcodeScanner() {
-  if (barcodeTimer) {
-    clearInterval(barcodeTimer);
-    barcodeTimer = null;
   }
   if (barcodeStream) {
     barcodeStream.getTracks().forEach((t) => t.stop());
