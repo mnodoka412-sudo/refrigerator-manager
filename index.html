@@ -82,6 +82,10 @@
       <section id="viewStock" class="view-section">
         <div class="section-head">
           <h2>🧊 冷蔵庫の中身</h2>
+          <div class="view-mode-switch" role="group" aria-label="表示形式">
+            <button type="button" class="mode-btn active" data-view-mode="list">📋 リスト</button>
+            <button type="button" class="mode-btn" data-view-mode="shelf">🗄️ 棚</button>
+          </div>
           <div class="filter-pills">
             <button class="pill active" data-filter="all" type="button">すべて</button>
             <button class="pill" data-filter="low" type="button">残りわずか</button>
@@ -203,7 +207,10 @@
 
           <label class="toggle-row">
             <span>期限切れ・期限間近の通知を有効にする</span>
-            <input type="checkbox" id="notifyEnabledInput" />
+            <span class="switch">
+              <input type="checkbox" id="notifyEnabledInput" />
+              <span class="slider"></span>
+            </span>
           </label>
 
           <div class="form-group" style="margin-top: 12px;">
@@ -220,6 +227,15 @@
           <button type="button" id="testNotifyBtn" class="btn-outline" style="margin-top: 10px;">
             通知テストを実行
           </button>
+        </div>
+
+        <!-- 冷蔵庫の表示形式設定 -->
+        <div class="settings-card">
+          <h3 class="settings-title">🗄️ 冷蔵庫の中身の表示形式</h3>
+          <div class="view-mode-switch full-width" role="group" aria-label="設定画面の表示形式">
+            <button type="button" class="mode-btn active" data-view-mode="list">📋 リスト形式</button>
+            <button type="button" class="mode-btn" data-view-mode="shelf">🗄️ 冷蔵庫の棚（段）形式</button>
+          </div>
         </div>
 
         <!-- Googleログイン・クラウド同期 -->

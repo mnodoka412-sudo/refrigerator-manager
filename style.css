@@ -677,3 +677,156 @@ body {
   text-align: center;
   padding: 10px;
 }
+
+/* 表示形式切替ボタン（リスト / 棚） */
+.view-mode-switch {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 2px;
+  background: var(--accent-bg);
+  gap: 2px;
+}
+
+.view-mode-switch.full-width {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+}
+
+.mode-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.mode-btn.active {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+/* スライド式トグルスイッチ */
+.switch {
+  position: relative;
+  display: inline-block;
+  width: 48px;
+  height: 26px;
+  flex-shrink: 0;
+}
+
+.switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.slider {
+  position: absolute;
+  cursor: pointer;
+  inset: 0;
+  background-color: #cbd5e1;
+  transition: 0.25s;
+  border-radius: 999px;
+}
+
+.slider::before {
+  position: absolute;
+  content: "";
+  height: 20px;
+  width: 20px;
+  left: 3px;
+  bottom: 3px;
+  background-color: #ffffff;
+  transition: 0.25s;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+
+.switch input:checked + .slider {
+  background-color: var(--primary);
+}
+
+.switch input:checked + .slider::before {
+  transform: translateX(22px);
+}
+
+/* 冷蔵庫の棚（段）表示 */
+.fridge-shelves {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.fridge-shelf {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--accent-bg);
+  overflow: hidden;
+}
+
+.fridge-shelf-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.fridge-shelf-rack {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 12px;
+  border-bottom: 6px solid #cbd5e1; /* 棚板のイメージ */
+  background: linear-gradient(180deg, rgba(255,255,255,0.45), rgba(226,232,240,0.45));
+}
+
+.shelf-item {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+}
+
+.shelf-item.urgent {
+  border-color: var(--danger);
+  background: #fef2f2;
+}
+
+.shelf-item.soon {
+  border-color: var(--warning);
+  background: #fffbeb;
+}
+
+.shelf-item-name {
+  font-size: 0.82rem;
+  font-weight: 700;
+  word-break: break-word;
+  line-height: 1.25;
+}
+
+.shelf-item-actions {
+  display: flex;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.shelf-item-actions .mini-btn {
+  padding: 4px 6px;
+  font-size: 0.68rem;
+}
