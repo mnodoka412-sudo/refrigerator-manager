@@ -1779,11 +1779,11 @@ document.getElementById("lookupJanBtn")?.addEventListener("click", () => {
 });
 
 function escapeHtml(str) {
-return String(str)
-.replaceAll("&", "&amp;")
-.replaceAll("<", "&lt;")
-.replaceAll(">", "&gt;")
-.replaceAll('"', "&quot;");
+  return String(str)
+    .replaceAll("&", "&")
+    .replaceAll("<", "<")
+    .replaceAll(">", ">")
+    .replaceAll('"', """);
 }
 
 // ==========================================
