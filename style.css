@@ -995,3 +995,34 @@ input, select, textarea {
   max-height: 88vh;
   overflow-y: auto;
 }
+
+/* 右下固定フローティングアクションボタン（FAB） */
+.fab-add-btn {
+  position: fixed;
+  right: 20px;
+  bottom: 74px; /* フッター（広告枠）と重ならない位置 */
+  z-index: 900;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: none;
+  background-color: var(--primary, #0ea5e9);
+  color: #ffffff;
+  font-size: 1.8rem;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 16px rgba(14, 165, 233, 0.35);
+  cursor: pointer;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.fab-add-btn:hover {
+  transform: scale(1.05);
+  opacity: 0.95;
+}
+
+.fab-add-btn:active {
+  transform: scale(0.96);
+}

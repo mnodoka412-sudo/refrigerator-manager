@@ -1404,6 +1404,18 @@ document.getElementById("goStockFromHomeBtn")?.addEventListener("click", () => {
   switchView("viewStock");
 });
 
+document.getElementById("fabHomeAddBtn")?.addEventListener("click", () => {
+  switchView("viewAdd");
+});
+
+document.getElementById("fabStockAddBtn")?.addEventListener("click", () => {
+  switchView("viewAdd");
+});
+
+document.getElementById("fabShoppingAddBtn")?.addEventListener("click", () => {
+  switchView("viewAdd");
+});
+
 document.querySelectorAll(".pill").forEach((pill) => {
   pill.addEventListener("click", () => {
     document.querySelectorAll(".pill").forEach((p) => p.classList.remove("active"));
@@ -1448,10 +1460,10 @@ document.getElementById("itemForm")?.addEventListener("submit", async (e) => {
   const keepAdding = document.getElementById("keepAddingInput")?.checked ?? false;
   showNotice(`「${name}」を在庫に追加しました！`);
 
+  closeManualAddModal();
   if (keepAdding) {
-    nameInput?.focus();
+    switchView("viewAdd");
   } else {
-    closeManualAddModal();
     switchView("viewHome");
   }
 });
