@@ -379,6 +379,30 @@
       </div>
 
 
+      <!-- ==================== 食品追加：方法選択ポップアップ ==================== -->
+      <div id="foodAddChoiceModal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="foodAddChoiceTitle">
+        <div class="modal-card">
+          <div class="section-head" style="margin-bottom: 10px;">
+            <h2 id="foodAddChoiceTitle">➕ 食品を追加する方法を選択</h2>
+            <button id="closeFoodAddChoiceBtn" class="close-sidebar-btn" type="button" aria-label="閉じる">×</button>
+          </div>
+
+          <div class="home-action-grid" style="margin-bottom: 0;">
+            <button id="choiceFoodPresetBtn" class="home-action-card barcode" type="button">
+              <span class="action-icon">📋</span>
+              <strong>プリセットから選ぶ</strong>
+              <small>カテゴリ ＞ 商品名を選択</small>
+            </button>
+
+            <button id="choiceFoodManualBtn" class="home-action-card manual" type="button">
+              <span class="action-icon">✍️</span>
+              <strong>手動で追加する</strong>
+              <small>フォームを開いて入力登録</small>
+            </button>
+          </div>
+        </div>
+      </div>
+
       <!-- ==================== 食品追加ポップアップ ==================== -->
       <div id="quickAddFoodModal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="quickAddFoodTitle">
         <div class="modal-card">
@@ -456,6 +480,47 @@
               <button type="submit" class="btn-primary">追加する</button>
             </div>
           </form>
+        </div>
+      </div>
+
+      <!-- ==================== 買い物リスト追加：方法選択ポップアップ ==================== -->
+      <div id="shoppingAddChoiceModal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="shoppingAddChoiceTitle">
+        <div class="modal-card">
+          <div class="section-head" style="margin-bottom: 10px;">
+            <h2 id="shoppingAddChoiceTitle">🛒 買い物リストに追加</h2>
+            <button id="closeShoppingAddChoiceBtn" class="close-sidebar-btn" type="button" aria-label="閉じる">×</button>
+          </div>
+
+          <div class="home-action-grid" style="margin-bottom: 0;">
+            <button id="choiceShoppingPresetBtn" class="home-action-card barcode" type="button">
+              <span class="action-icon">📋</span>
+              <strong>プリセットから選ぶ</strong>
+              <small>定番・履歴からワンタップ追加</small>
+            </button>
+
+            <button id="choiceShoppingManualBtn" class="home-action-card manual" type="button">
+              <span class="action-icon">✍️</span>
+              <strong>手動で追加する</strong>
+              <small>商品名を入力して追加</small>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== 買い物リスト：プリセット選択ポップアップ ==================== -->
+      <div id="shoppingPresetModal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="shoppingPresetTitle">
+        <div class="modal-card">
+          <div class="section-head" style="margin-bottom: 10px;">
+            <h2 id="shoppingPresetTitle">📋 プリセットから買い物リストへ追加</h2>
+            <button id="closeShoppingPresetBtn" class="close-sidebar-btn" type="button" aria-label="閉じる">×</button>
+          </div>
+
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px;">
+            <span id="shoppingPresetBreadcrumb" style="font-size: 0.88rem; font-weight: bold;">① カテゴリを選択</span>
+            <button type="button" id="shoppingPresetBackBtn" class="mini-btn" style="display: none;">← カテゴリへ戻る</button>
+          </div>
+
+          <div id="shoppingPresetBody" class="preset-chips" style="max-height: 300px; overflow-y: auto;"></div>
         </div>
       </div>
 
