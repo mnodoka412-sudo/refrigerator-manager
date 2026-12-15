@@ -54,8 +54,16 @@ const DEFAULT_SETTINGS = {
   theme: "sky",
   notifyEnabled: false,
   notifyDays: 3,
-  stockViewMode: "list" // "list" または "shelf"
+  stockViewMode: "list",     // "list" または "shelf"
+  stockGroupBy: "expiry"     // "expiry" | "category" | "storage"
 };
+
+const DEFAULT_CATEGORIES = [
+  "野菜・果物",
+  "肉・魚・卵",
+  "乳製品・日配",
+  "調味料・その他"
+];
 
 const DEFAULT_EXPIRY_DAYS = {
   "牛乳": 7,
@@ -187,6 +195,10 @@ function applySettingsToUI() {
   const { settings } = getState();
   const theme = settings.theme || "sky";
   const viewMode = settings.stockViewMode === "shelf" ? "shelf" : "list";
+  const groupBy = ["expiry", "category", "storage"].includes(settings.stockGroupBy)
+    ? settings.stockGroupBy
+    : "expiry";
+
   document.body.dataset.theme = theme;
 
   document.querySelectorAll(".theme-btn").forEach((btn) => {
@@ -195,6 +207,10 @@ function applySettingsToUI() {
 
   document.querySelectorAll(".mode-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.viewMode === viewMode);
+  });
+
+  document.querySelectorAll(".group-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.groupBy === groupBy);
   });
 
   const notifyCheckbox = document.getElementById("notifyEnabledInput");
@@ -216,14 +232,41 @@ document.querySelectorAll(".mode-btn").forEach((btn) => {
   });
 });
 
-document.querySelectorAll(".theme-btn").forEach((btn) => {
+document.querySelectorAll(".group-btn").forEach((btn) => {
   btn.addEventListener("click", async () => {
+    const nextGroup = btn.dataset.groupBy;
+    if (!["expiry", "category", "storage"].includes(nextGroup)) return;
     const state = getState();
-    state.settings.theme = btn.dataset.theme;
+    state.settings.stockGroupBy = nextGroup;
     saveState(state);
     applySettingsToUI();
+    renderStockList();
     await syncToCloud();
-    showNotice("スタイルを変更しました。");
+    const labelMap = {
+      expiry: "消費期限別",
+      category: "カテゴリ別",
+      storage: "冷蔵・冷凍"
+    };
+    showNotice(`「${labelMap[nextGroup]}」に切り替えました。`);
+  });
+});
+
+document.querySelectorAll(".group-btn").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const nextGroup = btn.dataset.groupBy;
+    if (!["expiry", "category", "storage"].includes(nextGroup)) return;
+    const state = getState();
+    state.settings.stockGroupBy = nextGroup;
+    saveState(state);
+    applySettingsToUI();
+    renderStockList();
+    await syncToCloud();
+    const labelMap = {
+      expiry: "消費期限別",
+      category: "カテゴリ別",
+      storage: "冷蔵・冷凍"
+    };
+    showNotice(`「${labelMap[nextGroup]}」に切り替えました。`);
   });
 });
 
@@ -424,11 +467,78 @@ function renderExpiringHome() {
   });
 }
 
+function formatAmountLabel(item) {
+  const hasNum =
+    item.amountValue !== "" &&
+    item.amountValue !== null &&
+    item.amountValue !== undefined &&
+    !Number.isNaN(Number(item.amountValue));
+  if (!hasNum) return "";
+  const numText = Number(item.amountValue);
+  return item.amountUnit ? `${numText}${item.amountUnit}` : `${numText}`;
+}
+
+function getStorageLabel(storage) {
+  return storage === "freezer" ? "冷凍" : "冷蔵";
+}
+
+function buildStockGroups(items, groupBy, threshold) {
+  if (groupBy === "storage") {
+    return [
+      {
+        title: "🧊 冷蔵室",
+        items: items.filter((i) => (i.storage || "fridge") !== "freezer")
+      },
+      {
+        title: "❄️ 冷凍室",
+        items: items.filter((i) => i.storage === "freezer")
+      }
+    ];
+  }
+
+  if (groupBy === "category") {
+    const groups = DEFAULT_CATEGORIES.map((cat) => ({
+      title: `🏷️ ${cat}`,
+      items: items.filter((i) => (i.category || "調味料・その他") === cat)
+    }));
+    const otherItems = items.filter((i) => !DEFAULT_CATEGORIES.includes(i.category || "調味料・その他"));
+    if (otherItems.length > 0) {
+      groups.push({ title: "🏷️ その他", items: otherItems });
+    }
+    return groups;
+  }
+
+  // 初期値: 消費期限別
+  const expiredOrToday = [];
+  const soon = [];
+  const laterOrNone = [];
+
+  items.forEach((item) => {
+    const days = getDaysUntil(item.expiry);
+    if (days !== null && days <= 0) {
+      expiredOrToday.push(item);
+    } else if (days !== null && days <= threshold) {
+      soon.push(item);
+    } else {
+      laterOrNone.push(item);
+    }
+  });
+
+  return [
+    { title: "🚨 期限切れ・今日まで", items: expiredOrToday },
+    { title: `⚠️ 期限まもなく（${threshold}日以内）`, items: soon },
+    { title: "📅 まだ余裕あり・期限未設定", items: laterOrNone }
+  ];
+}
+
 function renderStockList() {
   const container = document.getElementById("stockList");
   const { fridgeItems, settings } = getState();
   const threshold = Number(settings.notifyDays) || 3;
   const viewMode = settings.stockViewMode === "shelf" ? "shelf" : "list";
+  const groupBy = ["expiry", "category", "storage"].includes(settings.stockGroupBy)
+    ? settings.stockGroupBy
+    : "expiry";
 
   const filtered = fridgeItems.filter((item) => {
     if (currentFilter === "low") return item.status === "low";
@@ -445,59 +555,48 @@ function renderStockList() {
     return;
   }
 
+  const groups = buildStockGroups(filtered, groupBy, threshold).filter((g) => g.items.length > 0);
+
   // 棚（段）表示モード
   if (viewMode === "shelf") {
     container.className = "fridge-shelves";
     container.innerHTML = "";
 
-    const upperItems = filtered.filter((item) => {
-      const days = getDaysUntil(item.expiry);
-      return (days !== null && days <= threshold) || item.status === "low";
-    });
-    const lowerItems = filtered.filter((item) => !upperItems.includes(item));
-
-    const shelves = [
-      { title: "上段：早めに使う・残りわずか", items: upperItems },
-      { title: "下段：まだ余裕あり", items: lowerItems }
-    ];
-
-    shelves.forEach((shelf) => {
+    groups.forEach((group) => {
       const shelfEl = document.createElement("div");
       shelfEl.className = "fridge-shelf";
 
       const headerEl = document.createElement("div");
       headerEl.className = "fridge-shelf-header";
-      headerEl.innerHTML = `<span>${escapeHtml(shelf.title)}</span><span>${shelf.items.length}点</span>`;
+      headerEl.innerHTML = `<span>${escapeHtml(group.title)}</span><span>${group.items.length}点</span>`;
       shelfEl.appendChild(headerEl);
 
       const rackEl = document.createElement("div");
       rackEl.className = "fridge-shelf-rack";
 
-      if (shelf.items.length === 0) {
-        rackEl.style.gridTemplateColumns = "1fr";
-        rackEl.innerHTML = `<div class="empty-placeholder" style="padding: 12px;">この段のアイテムはありません</div>`;
-      } else {
-        shelf.items.forEach((item) => {
-          const info = formatExpiryLabel(item, threshold);
-          const urgencyClass = info.days !== null && info.days <= 0 ? "urgent" : info.days !== null && info.days <= threshold ? "soon" : "";
-          const slot = document.createElement("div");
-          slot.className = `shelf-item ${urgencyClass}`;
-          slot.innerHTML = `
-            <div class="shelf-item-name">${escapeHtml(item.name)}</div>
-            <span class="badge ${info.cls}">${info.text}</span>
-            <span class="badge ${item.status === "low" ? "badge-low" : "badge-plenty"}">${item.status === "low" ? "残りわずか" : "十分ある"}</span>
-            <div class="shelf-item-actions">
-              <button class="mini-btn toggle-status" type="button" title="残量切替">残量</button>
-              <button class="mini-btn buy" type="button" title="買い物へ">🛒</button>
-              <button class="mini-btn done" type="button" title="消費">消費</button>
-            </div>
-          `;
-          slot.querySelector(".toggle-status").addEventListener("click", () => toggleStockStatus(item.id));
-          slot.querySelector(".buy").addEventListener("click", () => moveItemToShopping(item.id, false));
-          slot.querySelector(".done").addEventListener("click", () => consumeItem(item.id));
-          rackEl.appendChild(slot);
-        });
-      }
+      group.items.forEach((item) => {
+        const info = formatExpiryLabel(item, threshold);
+        const amountText = formatAmountLabel(item);
+        const urgencyClass = info.days !== null && info.days <= 0 ? "urgent" : info.days !== null && info.days <= threshold ? "soon" : "";
+        const slot = document.createElement("div");
+        slot.className = `shelf-item ${urgencyClass}`;
+        slot.innerHTML = `
+          <div class="shelf-item-name">${escapeHtml(item.name)}</div>
+          <span class="badge ${info.cls}">${info.text}</span>
+          <span class="badge ${item.status === "low" ? "badge-low" : "badge-plenty"}">
+            ${item.status === "low" ? "残りわずか" : "十分ある"}${amountText ? ` (${escapeHtml(amountText)})` : ""}
+          </span>
+          <div class="shelf-item-actions">
+            <button class="mini-btn toggle-status" type="button" title="残量切替">残量</button>
+            <button class="mini-btn buy" type="button" title="買い物へ">🛒</button>
+            <button class="mini-btn done" type="button" title="消費">消費</button>
+          </div>
+        `;
+        slot.querySelector(".toggle-status").addEventListener("click", () => toggleStockStatus(item.id));
+        slot.querySelector(".buy").addEventListener("click", () => moveItemToShopping(item.id, false));
+        slot.querySelector(".done").addEventListener("click", () => consumeItem(item.id));
+        rackEl.appendChild(slot);
+      });
 
       shelfEl.appendChild(rackEl);
       container.appendChild(shelfEl);
@@ -505,33 +604,45 @@ function renderStockList() {
     return;
   }
 
-  // 従来のリスト表示モード
+  // リスト表示モード（切り口ごとに見出し付きで表示）
   container.className = "card-list";
   container.innerHTML = "";
-  filtered.forEach((item) => {
-    const info = formatExpiryLabel(item, threshold);
-    const card = document.createElement("div");
-    card.className = `item-card ${info.days !== null && info.days <= 0 ? "urgent" : info.days !== null && info.days <= threshold ? "soon" : ""}`;
-    card.innerHTML = `
-      <div class="item-info">
-        <span class="item-title">${escapeHtml(item.name)}</span>
-        <div class="item-meta">
-          <span class="badge ${item.status === "low" ? "badge-low" : "badge-plenty"}">
-            ${item.status === "low" ? "残りわずか" : "十分ある"}
-          </span>
-          <span class="badge ${info.cls}">${info.text}</span>
+
+  groups.forEach((group) => {
+    const groupHeader = document.createElement("div");
+    groupHeader.className = "list-group-header";
+    groupHeader.textContent = `${group.title}（${group.items.length}）`;
+    container.appendChild(groupHeader);
+
+    group.items.forEach((item) => {
+      const info = formatExpiryLabel(item, threshold);
+      const amountText = formatAmountLabel(item);
+      const storageText = getStorageLabel(item.storage);
+      const card = document.createElement("div");
+      card.className = `item-card ${info.days !== null && info.days <= 0 ? "urgent" : info.days !== null && info.days <= threshold ? "soon" : ""}`;
+      card.innerHTML = `
+        <div class="item-info">
+          <span class="item-title">${escapeHtml(item.name)}</span>
+          <div class="item-meta">
+            <span class="badge ${item.status === "low" ? "badge-low" : "badge-plenty"}">
+              ${item.status === "low" ? "残りわずか" : "十分ある"}
+            </span>
+            ${amountText ? `<span class="badge badge-amount">${escapeHtml(amountText)}</span>` : ""}
+            <span class="badge badge-amount">${escapeHtml(storageText)}</span>
+            <span class="badge ${info.cls}">${info.text}</span>
+          </div>
         </div>
-      </div>
-      <div class="item-actions">
-        <button class="mini-btn toggle-status" type="button">残量切替</button>
-        <button class="mini-btn buy" type="button">🛒</button>
-        <button class="mini-btn done" type="button">消費</button>
-      </div>
-    `;
-    card.querySelector(".toggle-status").addEventListener("click", () => toggleStockStatus(item.id));
-    card.querySelector(".buy").addEventListener("click", () => moveItemToShopping(item.id, false));
-    card.querySelector(".done").addEventListener("click", () => consumeItem(item.id));
-    container.appendChild(card);
+        <div class="item-actions">
+          <button class="mini-btn toggle-status" type="button">残量切替</button>
+          <button class="mini-btn buy" type="button">🛒</button>
+          <button class="mini-btn done" type="button">消費</button>
+        </div>
+      `;
+      card.querySelector(".toggle-status").addEventListener("click", () => toggleStockStatus(item.id));
+      card.querySelector(".buy").addEventListener("click", () => moveItemToShopping(item.id, false));
+      card.querySelector(".done").addEventListener("click", () => consumeItem(item.id));
+      container.appendChild(card);
+    });
   });
 }
 
@@ -588,7 +699,16 @@ function renderAll() {
 }
 
 // 在庫・買い物操作
-async function addFridgeItem({ name, status = "plenty", expiry = "", jan = "" }) {
+async function addFridgeItem({
+  name,
+  status = "plenty",
+  expiry = "",
+  jan = "",
+  storage = "fridge",
+  category = "調味料・その他",
+  amountValue = "",
+  amountUnit = ""
+}) {
   const state = getState();
   let finalExpiry = expiry;
   let isEstimated = false;
@@ -614,7 +734,11 @@ async function addFridgeItem({ name, status = "plenty", expiry = "", jan = "" })
     status,
     expiry: finalExpiry,
     isEstimated,
-    jan
+    jan,
+    storage: storage === "freezer" ? "freezer" : "fridge",
+    category: category || "調味料・その他",
+    amountValue: amountValue === "" ? "" : Number(amountValue),
+    amountUnit: amountUnit || ""
   });
 
   saveState(state);
@@ -709,6 +833,10 @@ document.getElementById("itemForm").addEventListener("submit", async (e) => {
   const statusInput = document.getElementById("itemStatus");
   const expiryInput = document.getElementById("itemExpiry");
   const janInput = document.getElementById("itemJan");
+  const storageInput = document.getElementById("itemStorage");
+  const categoryInput = document.getElementById("itemCategory");
+  const amountValueInput = document.getElementById("itemAmountValue");
+  const amountUnitInput = document.getElementById("itemAmountUnit");
 
   const name = nameInput.value.trim();
   if (!name) return;
@@ -717,12 +845,18 @@ document.getElementById("itemForm").addEventListener("submit", async (e) => {
     name,
     status: statusInput.value,
     expiry: expiryInput.value,
-    jan: janInput.value.trim()
+    jan: janInput.value.trim(),
+    storage: storageInput ? storageInput.value : "fridge",
+    category: categoryInput ? categoryInput.value : "調味料・その他",
+    amountValue: amountValueInput ? amountValueInput.value.trim() : "",
+    amountUnit: amountUnitInput ? amountUnitInput.value : ""
   });
 
   nameInput.value = "";
   expiryInput.value = "";
   janInput.value = "";
+  if (amountValueInput) amountValueInput.value = "";
+  if (amountUnitInput) amountUnitInput.value = "";
   showNotice(`「${name}」を冷蔵庫に追加しました！`);
   switchView("viewHome");
 });

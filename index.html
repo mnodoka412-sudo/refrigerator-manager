@@ -86,6 +86,15 @@
             <button type="button" class="mode-btn active" data-view-mode="list">📋 リスト</button>
             <button type="button" class="mode-btn" data-view-mode="shelf">🗄️ 棚</button>
           </div>
+        </div>
+
+        <div class="stock-toolbar">
+          <div class="group-by-switch" role="group" aria-label="並び・段分けの基準">
+            <button type="button" class="group-btn active" data-group-by="expiry">消費期限別</button>
+            <button type="button" class="group-btn" data-group-by="category">カテゴリ別</button>
+            <button type="button" class="group-btn" data-group-by="storage">冷蔵・冷凍</button>
+          </div>
+
           <div class="filter-pills">
             <button class="pill active" data-filter="all" type="button">すべて</button>
             <button class="pill" data-filter="low" type="button">残りわずか</button>
@@ -157,7 +166,27 @@
 
           <div class="form-row">
             <div class="form-group">
-              <label for="itemStatus">残量目安</label>
+              <label for="itemStorage">保存場所</label>
+              <select id="itemStorage">
+                <option value="fridge">冷蔵</option>
+                <option value="freezer">冷凍</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="itemCategory">カテゴリ</label>
+              <select id="itemCategory">
+                <option value="野菜・果物">野菜・果物</option>
+                <option value="肉・魚・卵">肉・魚・卵</option>
+                <option value="乳製品・日配">乳製品・日配</option>
+                <option value="調味料・その他">調味料・その他</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="itemStatus">大まかな残量</label>
               <select id="itemStatus">
                 <option value="plenty">十分ある</option>
                 <option value="low">残りわずか</option>
@@ -167,6 +196,24 @@
             <div class="form-group">
               <label for="itemExpiry">賞味・消費期限（任意）</label>
               <input id="itemExpiry" type="date" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="itemAmountValue">詳しい残量・単位（任意・小分け時は空欄や大まかでもOK）</label>
+            <div class="amount-input-row">
+              <input id="itemAmountValue" type="number" step="any" min="0" placeholder="例: 6, 500, 200" />
+              <select id="itemAmountUnit">
+                <option value="">単位なし</option>
+                <option value="個">個</option>
+                <option value="g">g</option>
+                <option value="kg">kg</option>
+                <option value="mL">mL</option>
+                <option value="L">L</option>
+                <option value="本">本</option>
+                <option value="枚">枚</option>
+                <option value="パック">パック</option>
+              </select>
             </div>
           </div>
 
@@ -229,12 +276,21 @@
           </button>
         </div>
 
-        <!-- 冷蔵庫の表示形式設定 -->
+        <!-- 冷蔵庫の表示形式・切り口設定 -->
         <div class="settings-card">
-          <h3 class="settings-title">🗄️ 冷蔵庫の中身の表示形式</h3>
+          <h3 class="settings-title">🗄️ 冷蔵庫の中身の表示設定</h3>
           <div class="view-mode-switch full-width" role="group" aria-label="設定画面の表示形式">
             <button type="button" class="mode-btn active" data-view-mode="list">📋 リスト形式</button>
             <button type="button" class="mode-btn" data-view-mode="shelf">🗄️ 冷蔵庫の棚（段）形式</button>
+          </div>
+
+          <div class="form-group" style="margin-top: 12px;">
+            <label>並び・段分けの基準（リスト・棚 共通）</label>
+            <div class="group-by-switch full-width" role="group" aria-label="設定画面の切り口">
+              <button type="button" class="group-btn active" data-group-by="expiry">消費期限別</button>
+              <button type="button" class="group-btn" data-group-by="category">カテゴリ別</button>
+              <button type="button" class="group-btn" data-group-by="storage">冷蔵・冷凍</button>
+            </div>
           </div>
         </div>
 
