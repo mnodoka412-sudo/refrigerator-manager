@@ -65,19 +65,7 @@ const DEFAULT_CATEGORIES = [
   "調味料・その他"
 ];
 
-const DEFAULT_EXPIRY_DAYS = {
-  "牛乳": 7,
-  "卵": 14,
-  "鶏むね肉": 3,
-  "豚こま切れ": 3,
-  "納豆": 7,
-  "豆腐": 5,
-  "キャベツ": 7,
-  "レタス": 5,
-  "トマト": 5,
-  "食パン": 4,
-  "ヨーグルト": 10
-};
+// ※ 固定の定番食材マスタは廃止し、登録した食品の履歴（frequentItems）から選択できるようにします
 
 function safeJsonParse(key, fallback) {
   try {
@@ -96,10 +84,12 @@ function formatLocalDateStr(dateObj) {
 }
 
 // データ読み書き
+// frequentItems: 1度登録した食品の記録（個数・単位・期限日数・カテゴリ・保存場所・利用回数）
 function getState() {
   return {
     fridgeItems: safeJsonParse("fridgeItems", []),
     shoppingItems: safeJsonParse("shoppingItems", []),
+    frequentItems: safeJsonParse("frequentItems", []),
     customExpiryMaster: safeJsonParse("customExpiryMaster", {}),
     janMaster: safeJsonParse("janMaster", {}),
     settings: {
@@ -112,6 +102,7 @@ function getState() {
 function saveState(state) {
   localStorage.setItem("fridgeItems", JSON.stringify(state.fridgeItems || []));
   localStorage.setItem("shoppingItems", JSON.stringify(state.shoppingItems || []));
+  localStorage.setItem("frequentItems", JSON.stringify(state.frequentItems || []));
   localStorage.setItem("customExpiryMaster", JSON.stringify(state.customExpiryMaster || {}));
   localStorage.setItem("janMaster", JSON.stringify(state.janMaster || {}));
   localStorage.setItem(
@@ -121,6 +112,55 @@ function saveState(state) {
       ...(state.settings || {})
     })
   );
+}
+
+// 一度登録した食品の「個数・単位・期限日数・カテゴリ・保存場所」を記録・更新
+function recordFrequentItem(state, {
+  name,
+  expiry = "",
+  storage = "fridge",
+  category = "調味料・その他",
+  amountValue = "",
+  amountUnit = ""
+}) {
+  if (!name) return;
+  if (!Array.isArray(state.frequentItems)) {
+    state.frequentItems = [];
+  }
+
+  let expiryDays = null;
+  if (expiry) {
+    const d = getDaysUntil(expiry);
+    if (d !== null && d >= 0) {
+      expiryDays = d;
+      state.customExpiryMaster[name] = d;
+    }
+  } else if (typeof state.customExpiryMaster[name] === "number") {
+    expiryDays = state.customExpiryMaster[name];
+  }
+
+  const existingIndex = state.frequentItems.findIndex((f) => f.name === name);
+  const prev = existingIndex >= 0 ? state.frequentItems[existingIndex] : null;
+
+  const nextEntry = {
+    name,
+    storage: storage === "freezer" ? "freezer" : "fridge",
+    category: category || prev?.category || "調味料・その他",
+    amountValue:
+      amountValue !== "" && amountValue !== undefined && amountValue !== null
+        ? Number(amountValue)
+        : (prev?.amountValue ?? ""),
+    amountUnit: amountUnit || prev?.amountUnit || "",
+    expiryDays: expiryDays !== null ? expiryDays : (prev?.expiryDays ?? null),
+    lastExpiry: expiry || prev?.lastExpiry || "",
+    count: (prev?.count || 0) + 1,
+    updatedAt: Date.now()
+  };
+
+  if (existingIndex >= 0) {
+    state.frequentItems.splice(existingIndex, 1);
+  }
+  state.frequentItems.unshift(nextEntry);
 }
 
 async function syncToCloud() {
@@ -145,6 +185,7 @@ async function loadFromCloud(uid) {
       saveState({
         fridgeItems: data.fridgeItems || [],
         shoppingItems: data.shoppingItems || [],
+        frequentItems: data.frequentItems || [],
         customExpiryMaster: data.customExpiryMaster || {},
         janMaster: data.janMaster || {},
         settings: {
@@ -419,8 +460,12 @@ window.addEventListener("online", async () => {
 window.addEventListener("offline", updateStatusText);
 
 // 日付・期限ヘルパー
-function calcAutoExpiry(name, customMaster) {
-  const days = customMaster[name] ?? DEFAULT_EXPIRY_DAYS[name];
+function calcAutoExpiry(name, customMaster, frequentItems = []) {
+  const fromFreq = frequentItems.find((f) => f.name === name);
+  const days =
+    customMaster[name] ??
+    (typeof fromFreq?.expiryDays === "number" ? fromFreq.expiryDays : undefined);
+
   if (days === undefined || days === null || days === "") {
     return { dateStr: "", isEstimated: false };
   }
@@ -538,7 +583,6 @@ function buildStockGroups(items, groupBy, threshold) {
     return groups;
   }
 
-  // 初期値: 消費期限別
   const expiredOrToday = [];
   const soon = [];
   const laterOrNone = [];
@@ -588,7 +632,6 @@ function renderStockList() {
 
   const groups = buildStockGroups(filtered, groupBy, threshold).filter((g) => g.items.length > 0);
 
-  // 棚（段）表示モード
   if (viewMode === "shelf") {
     container.className = "fridge-shelves";
     container.innerHTML = "";
@@ -644,7 +687,6 @@ function renderStockList() {
     return;
   }
 
-  // リスト表示モード（切り口ごとに見出し付きで表示）
   container.className = "card-list";
   container.innerHTML = "";
 
@@ -733,12 +775,14 @@ async function updateFridgeItem(updated) {
   target.amountValue = updated.amountValue === "" ? "" : Number(updated.amountValue);
   target.amountUnit = updated.amountUnit || "";
 
-  if (updated.expiry) {
-    const days = getDaysUntil(updated.expiry);
-    if (days !== null && days >= 0) {
-      state.customExpiryMaster[updated.name] = days;
-    }
-  }
+  recordFrequentItem(state, {
+    name: target.name,
+    expiry: target.expiry,
+    storage: target.storage,
+    category: target.category,
+    amountValue: target.amountValue,
+    amountUnit: target.amountUnit
+  });
 
   saveState(state);
   renderAll();
@@ -816,24 +860,60 @@ function renderShoppingList() {
   });
 }
 
+// 一度登録した食品（よく使う項目）から選択できるチップ描画
 function renderPresetChips() {
   const container = document.getElementById("presetChips");
   if (!container) return;
-  const { customExpiryMaster } = getState();
-  const names = Array.from(
-    new Set([...Object.keys(DEFAULT_EXPIRY_DAYS), ...Object.keys(customExpiryMaster)])
-  ).slice(0, 12);
+  const { frequentItems } = getState();
 
   container.innerHTML = "";
-  names.forEach((name) => {
+  if (!frequentItems || frequentItems.length === 0) {
+    container.innerHTML = `<span class="empty-hint">一度登録した食品がここに履歴として残ります。</span>`;
+    return;
+  }
+
+  frequentItems.slice(0, 20).forEach((entry) => {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "preset-chip";
-    btn.textContent = name;
+
+    const amountStr =
+      entry.amountValue !== "" && entry.amountValue !== undefined && entry.amountValue !== null
+        ? `${Number(entry.amountValue)}${entry.amountUnit || ""}`
+        : "";
+    const daysStr =
+      typeof entry.expiryDays === "number" ? `${entry.expiryDays}日` : "";
+    const subInfo = [amountStr, daysStr].filter(Boolean).join(" / ");
+
+    btn.textContent = subInfo ? `${entry.name} (${subInfo})` : entry.name;
+    btn.title = `クリックで「${entry.name}」の記録を呼び出し`;
+
     btn.addEventListener("click", () => {
-      const itemNameInput = document.getElementById("itemName");
-      if (itemNameInput) itemNameInput.value = name;
+      const nameInput = document.getElementById("itemName");
+      const storageInput = document.getElementById("itemStorage");
+      const categoryInput = document.getElementById("itemCategory");
+      const amountValueInput = document.getElementById("itemAmountValue");
+      const amountUnitInput = document.getElementById("itemAmountUnit");
+      const expiryInput = document.getElementById("itemExpiry");
+
+      if (nameInput) nameInput.value = entry.name || "";
+      if (storageInput && entry.storage) storageInput.value = entry.storage;
+      if (categoryInput && entry.category) categoryInput.value = entry.category;
+      if (amountValueInput) {
+        amountValueInput.value =
+          entry.amountValue !== "" && entry.amountValue !== undefined && entry.amountValue !== null
+            ? String(entry.amountValue)
+            : "";
+      }
+      if (amountUnitInput) amountUnitInput.value = entry.amountUnit || "";
+
+      if (expiryInput && typeof entry.expiryDays === "number" && entry.expiryDays >= 0) {
+        const d = new Date();
+        d.setDate(d.getDate() + Number(entry.expiryDays));
+        expiryInput.value = formatLocalDateStr(d);
+      }
     });
+
     container.appendChild(btn);
   });
 }
@@ -866,7 +946,7 @@ async function addFridgeItem({
       state.customExpiryMaster[name] = days;
     }
   } else {
-    const auto = calcAutoExpiry(name, state.customExpiryMaster);
+    const auto = calcAutoExpiry(name, state.customExpiryMaster, state.frequentItems);
     finalExpiry = auto.dateStr;
     isEstimated = auto.isEstimated;
   }
@@ -874,6 +954,8 @@ async function addFridgeItem({
   if (jan) {
     state.janMaster[jan] = name;
   }
+
+  const parsedAmount = amountValue === "" ? "" : Number(amountValue);
 
   state.fridgeItems.unshift({
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -884,8 +966,17 @@ async function addFridgeItem({
     jan,
     storage: storage === "freezer" ? "freezer" : "fridge",
     category: category || "調味料・その他",
-    amountValue: amountValue === "" ? "" : Number(amountValue),
+    amountValue: parsedAmount,
     amountUnit: amountUnit || ""
+  });
+
+  recordFrequentItem(state, {
+    name,
+    expiry: finalExpiry,
+    storage,
+    category,
+    amountValue: parsedAmount,
+    amountUnit
   });
 
   saveState(state);
@@ -927,8 +1018,16 @@ async function boughtToFridge(shoppingId) {
   const target = state.shoppingItems.find((s) => s.id === shoppingId);
   if (!target) return;
   state.shoppingItems = state.shoppingItems.filter((s) => s.id !== shoppingId);
+  const freq = state.frequentItems.find((f) => f.name === target.name);
   saveState(state);
-  await addFridgeItem({ name: target.name, status: "plenty" });
+  await addFridgeItem({
+    name: target.name,
+    status: "plenty",
+    storage: freq?.storage || "fridge",
+    category: freq?.category || "調味料・その他",
+    amountValue: freq?.amountValue ?? "",
+    amountUnit: freq?.amountUnit || ""
+  });
   showNotice(`「${target.name}」を冷蔵庫に追加しました！`);
 }
 
