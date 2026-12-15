@@ -40,6 +40,7 @@ let currentUser = null;
 let currentFilter = "all";
 let barcodeStream = null;
 let barcodeTimer = null;
+let zxingReader = null;
 let selectedPresetCategory = null; // プリセットポップアップで選択中のカテゴリ
 let selectedShoppingPresetCategory = null; // 買い物プリセットポップアップで選択中のカテゴリ
 
@@ -1588,11 +1589,35 @@ document.getElementById("itemForm")?.addEventListener("submit", async (e) => {
   }
 });
 
+async function loadZxingLibrary() {
+  if (window.ZXing && window.ZXing.BrowserMultiFormatReader) {
+    return window.ZXing;
+  }
+  await new Promise((resolve, reject) => {
+    const existing = document.querySelector('script[data-zxing="true"]');
+    if (existing) {
+      existing.addEventListener("load", resolve, { once: true });
+      existing.addEventListener("error", reject, { once: true });
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js";
+    script.async = true;
+    script.dataset.zxing = "true";
+    script.onload = resolve;
+    script.onerror = reject;
+    document.head.appendChild(script);
+  });
+  return window.ZXing;
+}
+
 async function startBarcodeScanner() {
   const area = document.getElementById("barcodeArea");
   const video = document.getElementById("barcodeVideo");
   const status = document.getElementById("barcodeStatus");
   if (!area || !video || !status) return;
+
+  stopBarcodeScanner();
   area.style.display = "block";
 
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -1602,32 +1627,64 @@ async function startBarcodeScanner() {
 
   try {
     barcodeStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "environment" }
+      video: {
+        facingMode: { ideal: "environment" },
+        width: { ideal: 1280 },
+        height: { ideal: 720 }
+      }
     });
     video.srcObject = barcodeStream;
+    video.setAttribute("playsinline", "true");
     await video.play();
 
     if ("BarcodeDetector" in window) {
       const detector = new window.BarcodeDetector({
         formats: ["ean_13", "ean_8", "upc_a", "upc_e"]
       });
-      status.textContent = "バーコードをカメラに向けてください...";
+      status.textContent = "バーコードをカメラに向けてください（横向き・少し離すと読み取りやすいです）...";
       barcodeTimer = setInterval(async () => {
+        if (!barcodeStream || video.readyState < 2) return;
         try {
           const codes = await detector.detect(video);
           if (codes.length > 0 && codes[0].rawValue) {
             handleDetectedJan(codes[0].rawValue);
           }
         } catch (_) {}
-      }, 450);
-    } else {
-      status.textContent =
-        "このブラウザは自動バーコード検出に未対応のため、下のJANコード欄に入力してください。";
+      }, 300);
+      return;
     }
+
+    status.textContent = "スキャナライブラリを読み込み中...";
+    const ZXing = await loadZxingLibrary();
+    zxingReader = new ZXing.BrowserMultiFormatReader();
+    status.textContent = "バーコードをカメラに向けてください...";
+
+    zxingReader.decodeFromVideoElementContinuously(video, (result) => {
+      if (result && result.getText) {
+        handleDetectedJan(result.getText());
+      }
+    });
   } catch (err) {
-    console.warn(err);
+    console.warn("カメラ起動エラー:", err);
     status.textContent =
       "カメラを起動できませんでした（権限確認またはJANコード手入力をご利用ください）。";
+  }
+}
+
+function stopBarcodeScanner() {
+  if (barcodeTimer) {
+    clearInterval(barcodeTimer);
+    barcodeTimer = null;
+  }
+  if (zxingReader) {
+    try {
+      zxingReader.reset();
+    } catch (_) {}
+    zxingReader = null;
+  }
+  if (barcodeStream) {
+    barcodeStream.getTracks().forEach((t) => t.stop());
+    barcodeStream = null;
   }
 }
 
