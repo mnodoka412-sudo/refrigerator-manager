@@ -568,6 +568,7 @@ async function loadFromCloud(uid) {
       });
       applySettingsToUI();
       renderAll();
+      checkExpiryNotifications();
     } else {
       await syncToCloud();
     }
@@ -725,18 +726,82 @@ document.getElementById("notifyDaysInput")?.addEventListener("change", async (e)
   showNotice(`期限注意の対象を「${days}日前まで」に変更しました。`);
 });
 
-document.getElementById("testNotifyBtn")?.addEventListener("click", () => {
+// 期限切れ・期限間近の食品をチェックして通知（1日1回を基本とし、force: true で強制テスト）
+function checkExpiryNotifications({ force = false } = {}) {
+  const { fridgeItems, settings } = getState();
+  if (!settings.notifyEnabled && !force) return;
+
+  const threshold = Number(settings.notifyDays) || 3;
+  const todayStr = formatLocalDateStr(new Date());
+
+  const expiredOrToday = [];
+  const soon = [];
+
+  fridgeItems.forEach((item) => {
+    const days = getDaysUntil(item.expiry);
+    if (days === null) return;
+    if (days <= 0) {
+      expiredOrToday.push(item);
+    } else if (days <= threshold) {
+      soon.push(item);
+    }
+  });
+
+  const totalCount = expiredOrToday.length + soon.length;
+  const parts = [];
+  if (expiredOrToday.length > 0) parts.push(`期限切れ・当日 ${expiredOrToday.length}件`);
+  if (soon.length > 0) parts.push(`${threshold}日以内 ${soon.length}件`);
+  const summary = parts.join(" / ");
+
+  const lastNotified = localStorage.getItem("lastExpiryNotifyDate");
+  if (!force && totalCount > 0 && lastNotified !== todayStr) {
+    localStorage.setItem("lastExpiryNotifyDate", todayStr);
+    showNotice(`⏰ 期限お知らせ：${summary}`);
+
+    if (settings.notifyEnabled && "Notification" in window && Notification.permission === "granted") {
+      new Notification("冷蔵庫ストック", {
+        body: summary
+      });
+    }
+  }
+
+  return { totalCount, summary, threshold };
+}
+
+document.getElementById("testNotifyBtn")?.addEventListener("click", async () => {
   const { settings } = getState();
-  if (!settings.notifyEnabled) {
-    showNotice("先に「期限切れ・期限間近の通知を有効にする」をオンにしてください。");
+  const { totalCount, summary, threshold } = checkExpiryNotifications({ force: true });
+
+  if (!("Notification" in window)) {
+    showNotice(
+      totalCount > 0
+        ? `テスト完了：${summary}（このブラウザはWeb通知に未対応のため画面表示のみです）`
+        : `テスト完了：期限が近い食品（${threshold}日以内）はありません。`
+    );
     return;
   }
-  if ("Notification" in window && Notification.permission === "granted") {
-    new Notification("冷蔵庫ストック", {
-      body: `期限通知テスト（${settings.notifyDays}日前までの食品をお知らせします）`
-    });
+
+  if (Notification.permission === "default") {
+    try {
+      await Notification.requestPermission();
+    } catch (_) {}
+  }
+
+  if (Notification.permission === "granted") {
+    const bodyText =
+      totalCount > 0
+        ? summary
+        : `通知テストです（${threshold}日以内の期限対象食品はありません）。`;
+    new Notification("冷蔵庫ストック", { body: bodyText });
+    showNotice(
+      settings.notifyEnabled
+        ? `通知テストを送信しました（${bodyText}）`
+        : "ブラウザ通知を送信しました（※設定の「通知を有効にする」もオンにすると自動通知されます）"
+    );
+  } else if (Notification.permission === "denied") {
+    showNotice("ブラウザの通知がブロックされています。ブラウザまたは端末の設定から通知を許可してください。");
   } else {
-    showNotice("通知テストを実行しました（ブラウザの通知許可状態もご確認ください）。");
+    showNotice("通知の許可が未完了です。通知を許可してからもう一度お試しください。");
   }
 });
 
@@ -1877,6 +1942,7 @@ async function initApp() {
   applySettingsToUI();
   updateStatusText();
   renderAll();
+  checkExpiryNotifications();
   await loadCsvMaster();
 }
 
