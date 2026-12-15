@@ -1642,10 +1642,30 @@ function stopBarcodeScanner() {
   }
 }
 
-function handleDetectedJan(jan) {
+async function fetchProductByJanFree(jan) {
+  try {
+    const url = `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(jan)}.json`;
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data.status !== 1 || !data.product) return null;
+
+    const name =
+      data.product.product_name_ja ||
+      data.product.product_name ||
+      "";
+    return { found: Boolean(name), name };
+  } catch (err) {
+    console.warn("無料JAN検索エラー:", err);
+    return null;
+  }
+}
+
+async function handleDetectedJan(jan) {
   const cleanJan = String(jan || "").trim();
   if (!cleanJan) return;
   stopBarcodeScanner();
+
   const { janMaster } = getState();
   const itemJanEl = document.getElementById("itemJan");
   const manualJanEl = document.getElementById("manualJanInput");
@@ -1655,19 +1675,36 @@ function handleDetectedJan(jan) {
   if (itemJanEl) itemJanEl.value = cleanJan;
   if (manualJanEl) manualJanEl.value = cleanJan;
 
+  // 1. すでに登録済みのJANコードなら即反映
   if (janMaster[cleanJan]) {
     if (nameInput) nameInput.value = janMaster[cleanJan];
     if (statusEl) {
       statusEl.textContent = `登録済み商品「${janMaster[cleanJan]}」を検出しました！`;
     }
     openManualAddModal();
+    return;
+  }
+
+  // 2. 未登録なら無料APIで検索
+  if (statusEl) {
+    statusEl.textContent = `コード (${cleanJan}) の商品情報を検索中...`;
+  }
+
+  const result = await fetchProductByJanFree(cleanJan);
+
+  if (result && result.found && result.name) {
+    if (nameInput) nameInput.value = result.name;
+    if (statusEl) {
+      statusEl.textContent = `「${result.name}」を取得しました。内容を確認して追加してください。`;
+    }
   } else {
     if (nameInput) nameInput.value = "";
     if (statusEl) {
-      statusEl.textContent = `未登録コード (${cleanJan}) です。手動追加から商品名を入力して登録してください。`;
+      statusEl.textContent = `未登録コード (${cleanJan}) です。商品名を入力して登録してください。`;
     }
-    openManualAddModal();
   }
+
+  openManualAddModal();
 }
 
 document.getElementById("closeBarcodeBtn")?.addEventListener("click", () => {
