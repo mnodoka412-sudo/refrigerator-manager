@@ -40,6 +40,7 @@ let currentUser = null;
 let currentFilter = "all";
 let barcodeStream = null;
 let barcodeTimer = null;
+let csvMasterItems = []; // food_master.csv から読み込んだ定番食品リスト
 
 // Service Worker登録
 if ("serviceWorker" in navigator) {
@@ -62,10 +63,9 @@ const DEFAULT_CATEGORIES = [
   "野菜・果物",
   "肉・魚・卵",
   "乳製品・日配",
+  "穀類・麺類",
   "調味料・その他"
 ];
-
-// ※ 固定の定番食材マスタは廃止し、登録した食品の履歴（frequentItems）から選択できるようにします
 
 function safeJsonParse(key, fallback) {
   try {
@@ -83,8 +83,21 @@ function formatLocalDateStr(dateObj) {
   return `${y}-${m}-${d}`;
 }
 
+function normalizeStorageCode(val) {
+  const s = String(val || "").trim();
+  if (s === "freezer" || s === "冷凍") return "freezer";
+  if (s === "room" || s === "常温") return "room";
+  return "fridge";
+}
+
+function getStorageLabel(storage) {
+  const code = normalizeStorageCode(storage);
+  if (code === "freezer") return "冷凍";
+  if (code === "room") return "常温";
+  return "冷蔵";
+}
+
 // データ読み書き
-// frequentItems: 1度登録した食品の記録（個数・単位・期限日数・カテゴリ・保存場所・利用回数）
 function getState() {
   return {
     fridgeItems: safeJsonParse("fridgeItems", []),
@@ -114,7 +127,7 @@ function saveState(state) {
   );
 }
 
-// 一度登録した食品の「個数・単位・期限日数・カテゴリ・保存場所」を記録・更新
+// ユーザーごとによく使う項目を記録・更新
 function recordFrequentItem(state, {
   name,
   expiry = "",
@@ -137,6 +150,11 @@ function recordFrequentItem(state, {
     }
   } else if (typeof state.customExpiryMaster[name] === "number") {
     expiryDays = state.customExpiryMaster[name];
+  } else {
+    const fromMaster = csvMasterItems.find((m) => m.name === name);
+    if (fromMaster && typeof fromMaster.expiryDays === "number") {
+      expiryDays = fromMaster.expiryDays;
+    }
   }
 
   const existingIndex = state.frequentItems.findIndex((f) => f.name === name);
@@ -144,7 +162,7 @@ function recordFrequentItem(state, {
 
   const nextEntry = {
     name,
-    storage: storage === "freezer" ? "freezer" : "fridge",
+    storage: normalizeStorageCode(storage),
     category: category || prev?.category || "調味料・その他",
     amountValue:
       amountValue !== "" && amountValue !== undefined && amountValue !== null
@@ -163,6 +181,224 @@ function recordFrequentItem(state, {
   state.frequentItems.unshift(nextEntry);
 }
 
+// ==========================================
+// CSVマスタ（food_master.csv）の読み込み＆マージ出力
+// ==========================================
+function parseCsvLines(text) {
+  const cleaned = text.replace(/^\uFEFF/, "");
+  const lines = cleaned.split(/\r?\n/).filter((l) => l.trim() !== "");
+  if (lines.length <= 1) return [];
+
+  const parsed = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cols = lines[i].split(",").map((c) => c.replace(/^"|"$/g, "").trim());
+    if (cols.length < 3 || !cols[2]) continue;
+
+    const category = cols[1] || "調味料・その他";
+    const name = cols[2];
+    const storage = normalizeStorageCode(cols[3]);
+    const amountValue = cols[4] !== "" && !Number.isNaN(Number(cols[4])) ? Number(cols[4]) : "";
+    const amountUnit = cols[5] || "";
+    const expiryDays = cols[6] !== "" && !Number.isNaN(Number(cols[6])) ? Number(cols[6]) : null;
+
+    parsed.push({
+      category,
+      name,
+      storage,
+      amountValue,
+      amountUnit,
+      expiryDays
+    });
+  }
+  return parsed;
+}
+
+async function loadCsvMaster() {
+  const cached = safeJsonParse("cachedCsvMaster", null);
+  if (Array.isArray(cached) && cached.length > 0) {
+    csvMasterItems = cached;
+  }
+
+  try {
+    const res = await fetch("./food_master.csv");
+    if (res.ok) {
+      const text = await res.text();
+      const items = parseCsvLines(text);
+      if (items.length > 0) {
+        csvMasterItems = items;
+        localStorage.setItem("cachedCsvMaster", JSON.stringify(items));
+      }
+    }
+  } catch (err) {
+    console.warn("food_master.csv の初期読み込みスキップ:", err);
+  }
+  renderMasterFoodChips();
+}
+
+function fillAddFormWithPreset(entry) {
+  const nameInput = document.getElementById("itemName");
+  const storageInput = document.getElementById("itemStorage");
+  const categoryInput = document.getElementById("itemCategory");
+  const amountValueInput = document.getElementById("itemAmountValue");
+  const amountUnitInput = document.getElementById("itemAmountUnit");
+  const expiryInput = document.getElementById("itemExpiry");
+
+  if (nameInput) nameInput.value = entry.name || "";
+  if (storageInput) storageInput.value = normalizeStorageCode(entry.storage);
+  if (categoryInput && entry.category) categoryInput.value = entry.category;
+  if (amountValueInput) {
+    amountValueInput.value =
+      entry.amountValue !== "" && entry.amountValue !== undefined && entry.amountValue !== null
+        ? String(entry.amountValue)
+        : "";
+  }
+  if (amountUnitInput) amountUnitInput.value = entry.amountUnit || "";
+
+  if (expiryInput && typeof entry.expiryDays === "number" && entry.expiryDays >= 0) {
+    const d = new Date();
+    d.setDate(d.getDate() + Number(entry.expiryDays));
+    expiryInput.value = formatLocalDateStr(d);
+  }
+}
+
+function renderMasterFoodChips() {
+  const container = document.getElementById("masterFoodChips");
+  if (!container) return;
+
+  const filterSelect = document.getElementById("masterCategoryFilter");
+  const selectedCat = filterSelect ? filterSelect.value : "all";
+
+  // 元のCSVマスタにユーザーのよく使う項目を統合（同じ食品名はユーザーの記録を優先）
+  const { frequentItems } = getState();
+  const mergedMap = new Map();
+
+  csvMasterItems.forEach((item) => {
+    mergedMap.set(item.name, item);
+  });
+  (frequentItems || []).forEach((item) => {
+    mergedMap.set(item.name, {
+      category: item.category || "調味料・その他",
+      name: item.name,
+      storage: normalizeStorageCode(item.storage),
+      amountValue: item.amountValue ?? "",
+      amountUnit: item.amountUnit || "",
+      expiryDays: typeof item.expiryDays === "number" ? item.expiryDays : null
+    });
+  });
+
+  const list = Array.from(mergedMap.values()).filter((item) => {
+    if (selectedCat === "all") return true;
+    return item.category === selectedCat;
+  });
+
+  container.innerHTML = "";
+  if (list.length === 0) {
+    container.innerHTML = `<span class="empty-hint">表示できる定番食品がありません（CSVファイル読込から読み込めます）。</span>`;
+    return;
+  }
+
+  list.forEach((entry) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "preset-chip";
+    const storageTag = getStorageLabel(entry.storage);
+    const daysTag = typeof entry.expiryDays === "number" ? `/${entry.expiryDays}日` : "";
+    btn.textContent = `${entry.name}（${storageTag}${daysTag}）`;
+    btn.addEventListener("click", () => fillAddFormWithPreset(entry));
+    container.appendChild(btn);
+  });
+}
+
+// CSVマスタ＋ユーザーのよく使う項目を結合してCSVダウンロード（ファイルへ追加保存用）
+function exportMergedMasterCsv() {
+  const { frequentItems } = getState();
+  const mergedMap = new Map();
+
+  csvMasterItems.forEach((item) => {
+    mergedMap.set(item.name, item);
+  });
+
+  (frequentItems || []).forEach((item) => {
+    const existing = mergedMap.get(item.name);
+    mergedMap.set(item.name, {
+      category: item.category || existing?.category || "調味料・その他",
+      name: item.name,
+      storage: normalizeStorageCode(item.storage || existing?.storage),
+      amountValue:
+        item.amountValue !== "" && item.amountValue !== undefined && item.amountValue !== null
+          ? item.amountValue
+          : (existing?.amountValue ?? ""),
+      amountUnit: item.amountUnit || existing?.amountUnit || "",
+      expiryDays:
+        typeof item.expiryDays === "number"
+          ? item.expiryDays
+          : (existing?.expiryDays ?? "")
+    });
+  });
+
+  const rows = [
+    ["No.", "カテゴリ", "食品名", "推奨保存場所", "標準数量", "単位", "消費期限目安日数"]
+  ];
+
+  let idx = 1;
+  mergedMap.forEach((item) => {
+    rows.push([
+      idx++,
+      item.category,
+      item.name,
+      getStorageLabel(item.storage),
+      item.amountValue ?? "",
+      item.amountUnit ?? "",
+      item.expiryDays ?? ""
+    ]);
+  });
+
+  const csvString =
+    "\uFEFF" +
+    rows
+      .map((r) => r.map((v) => `"${String(v).replaceAll('"', '""')}"`).join(","))
+      .join("\r\n");
+
+  const blob = new Blob([csvString], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "food_master.csv";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showNotice("定番マスタとよく使う項目を合わせた food_master.csv を書き出しました。");
+}
+
+document.getElementById("masterCategoryFilter")?.addEventListener("change", renderMasterFoodChips);
+document.getElementById("exportMergedCsvBtn")?.addEventListener("click", exportMergedMasterCsv);
+
+document.getElementById("importCsvInput")?.addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const items = parseCsvLines(text);
+    if (items.length === 0) {
+      showNotice("CSVから食品データを読み取れませんでした。形式を確認してください。");
+      return;
+    }
+    csvMasterItems = items;
+    localStorage.setItem("cachedCsvMaster", JSON.stringify(items));
+    renderMasterFoodChips();
+    showNotice(`CSVから ${items.length} 件の定番食品を読み込みました！`);
+  } catch (err) {
+    console.error(err);
+    showNotice("CSVファイルの読み込みに失敗しました。");
+  } finally {
+    e.target.value = "";
+  }
+});
+
+// ==========================================
+// Firebase 同期
+// ==========================================
 async function syncToCloud() {
   if (!currentUser) return;
   const state = getState();
@@ -305,7 +541,7 @@ document.querySelectorAll(".mode-btn").forEach((btn) => {
     await syncToCloud();
     showNotice(
       nextMode === "shelf"
-        ? "冷蔵庫の棚（段）表示に切り替えました。"
+        ? "棚（段）表示に切り替えました。"
         : "リスト表示に切り替えました。"
     );
   });
@@ -324,7 +560,7 @@ document.querySelectorAll(".group-btn").forEach((btn) => {
     const labelMap = {
       expiry: "消費期限別",
       category: "カテゴリ別",
-      storage: "冷蔵・冷凍"
+      storage: "冷蔵・冷凍・常温"
     };
     showNotice(`「${labelMap[nextGroup]}」に切り替えました。`);
   });
@@ -361,7 +597,7 @@ document.getElementById("testNotifyBtn")?.addEventListener("click", () => {
     return;
   }
   if ("Notification" in window && Notification.permission === "granted") {
-    new Notification("冷蔵庫ストック", {
+    new Notification("食材ストック管理", {
       body: `期限通知テスト（${settings.notifyDays}日前までの食品をお知らせします）`
     });
   } else {
@@ -369,7 +605,7 @@ document.getElementById("testNotifyBtn")?.addEventListener("click", () => {
   }
 });
 
-// 認証・同期（設定画面で管理）
+// 認証・同期
 function updateStatusText() {
   const online = navigator.onLine;
   if (!syncStatus) return;
@@ -462,9 +698,11 @@ window.addEventListener("offline", updateStatusText);
 // 日付・期限ヘルパー
 function calcAutoExpiry(name, customMaster, frequentItems = []) {
   const fromFreq = frequentItems.find((f) => f.name === name);
+  const fromCsv = csvMasterItems.find((m) => m.name === name);
   const days =
     customMaster[name] ??
-    (typeof fromFreq?.expiryDays === "number" ? fromFreq.expiryDays : undefined);
+    (typeof fromFreq?.expiryDays === "number" ? fromFreq.expiryDays : undefined) ??
+    (typeof fromCsv?.expiryDays === "number" ? fromCsv.expiryDays : undefined);
 
   if (days === undefined || days === null || days === "") {
     return { dateStr: "", isEstimated: false };
@@ -529,6 +767,7 @@ function renderExpiringHome() {
           <span class="badge ${item.status === "low" ? "badge-low" : "badge-plenty"}">
             ${item.status === "low" ? "残りわずか" : "十分ある"}
           </span>
+          <span class="badge badge-amount">${escapeHtml(getStorageLabel(item.storage))}</span>
         </div>
       </div>
       <div class="item-actions">
@@ -553,20 +792,20 @@ function formatAmountLabel(item) {
   return item.amountUnit ? `${numText}${item.amountUnit}` : `${numText}`;
 }
 
-function getStorageLabel(storage) {
-  return storage === "freezer" ? "冷凍" : "冷蔵";
-}
-
 function buildStockGroups(items, groupBy, threshold) {
   if (groupBy === "storage") {
     return [
       {
         title: "🧊 冷蔵室",
-        items: items.filter((i) => (i.storage || "fridge") !== "freezer")
+        items: items.filter((i) => normalizeStorageCode(i.storage) === "fridge")
       },
       {
         title: "❄️ 冷凍室",
-        items: items.filter((i) => i.storage === "freezer")
+        items: items.filter((i) => normalizeStorageCode(i.storage) === "freezer")
+      },
+      {
+        title: "🏠 常温（パントリー・米びつ等）",
+        items: items.filter((i) => normalizeStorageCode(i.storage) === "room")
       }
     ];
   }
@@ -651,6 +890,7 @@ function renderStockList() {
       group.items.forEach((item) => {
         const info = formatExpiryLabel(item, threshold);
         const amountText = formatAmountLabel(item);
+        const storageText = getStorageLabel(item.storage);
         const urgencyClass =
           info.days !== null && info.days <= 0
             ? "urgent"
@@ -662,6 +902,7 @@ function renderStockList() {
         slot.innerHTML = `
           <div class="shelf-item-name">${escapeHtml(item.name)}</div>
           <span class="badge ${info.cls}">${info.text}</span>
+          <span class="badge badge-amount">${escapeHtml(storageText)}</span>
           <span class="badge ${item.status === "low" ? "badge-low" : "badge-plenty"}">
             ${item.status === "low" ? "残りわずか" : "十分ある"}${
               amountText ? ` (${escapeHtml(amountText)})` : ""
@@ -743,7 +984,7 @@ function openEditModal(id) {
 
   document.getElementById("editItemId").value = item.id;
   document.getElementById("editItemName").value = item.name || "";
-  document.getElementById("editItemStorage").value = item.storage === "freezer" ? "freezer" : "fridge";
+  document.getElementById("editItemStorage").value = normalizeStorageCode(item.storage);
   document.getElementById("editItemCategory").value = item.category || "調味料・その他";
   document.getElementById("editItemStatus").value = item.status === "low" ? "low" : "plenty";
   document.getElementById("editItemExpiry").value = item.expiry || "";
@@ -767,7 +1008,7 @@ async function updateFridgeItem(updated) {
   if (!target) return;
 
   target.name = updated.name;
-  target.storage = updated.storage === "freezer" ? "freezer" : "fridge";
+  target.storage = normalizeStorageCode(updated.storage);
   target.category = updated.category || "調味料・その他";
   target.status = updated.status === "low" ? "low" : "plenty";
   target.expiry = updated.expiry || "";
@@ -850,7 +1091,7 @@ function renderShoppingList() {
         <span class="item-title">${escapeHtml(item.name)}</span>
       </div>
       <div class="item-actions">
-        <button class="mini-btn done" type="button">購入→冷蔵庫へ</button>
+        <button class="mini-btn done" type="button">購入→在庫へ</button>
         <button class="mini-btn del" type="button">削除</button>
       </div>
     `;
@@ -860,7 +1101,7 @@ function renderShoppingList() {
   });
 }
 
-// 一度登録した食品（よく使う項目）から選択できるチップ描画
+// ユーザーごとの「よく使う項目」チップ描画
 function renderPresetChips() {
   const container = document.getElementById("presetChips");
   if (!container) return;
@@ -868,7 +1109,7 @@ function renderPresetChips() {
 
   container.innerHTML = "";
   if (!frequentItems || frequentItems.length === 0) {
-    container.innerHTML = `<span class="empty-hint">一度登録した食品がここに履歴として残ります。</span>`;
+    container.innerHTML = `<span class="empty-hint">登録した食品がここに「よく使う項目」として記録されます。</span>`;
     return;
   }
 
@@ -886,34 +1127,7 @@ function renderPresetChips() {
     const subInfo = [amountStr, daysStr].filter(Boolean).join(" / ");
 
     btn.textContent = subInfo ? `${entry.name} (${subInfo})` : entry.name;
-    btn.title = `クリックで「${entry.name}」の記録を呼び出し`;
-
-    btn.addEventListener("click", () => {
-      const nameInput = document.getElementById("itemName");
-      const storageInput = document.getElementById("itemStorage");
-      const categoryInput = document.getElementById("itemCategory");
-      const amountValueInput = document.getElementById("itemAmountValue");
-      const amountUnitInput = document.getElementById("itemAmountUnit");
-      const expiryInput = document.getElementById("itemExpiry");
-
-      if (nameInput) nameInput.value = entry.name || "";
-      if (storageInput && entry.storage) storageInput.value = entry.storage;
-      if (categoryInput && entry.category) categoryInput.value = entry.category;
-      if (amountValueInput) {
-        amountValueInput.value =
-          entry.amountValue !== "" && entry.amountValue !== undefined && entry.amountValue !== null
-            ? String(entry.amountValue)
-            : "";
-      }
-      if (amountUnitInput) amountUnitInput.value = entry.amountUnit || "";
-
-      if (expiryInput && typeof entry.expiryDays === "number" && entry.expiryDays >= 0) {
-        const d = new Date();
-        d.setDate(d.getDate() + Number(entry.expiryDays));
-        expiryInput.value = formatLocalDateStr(d);
-      }
-    });
-
+    btn.addEventListener("click", () => fillAddFormWithPreset(entry));
     container.appendChild(btn);
   });
 }
@@ -923,6 +1137,7 @@ function renderAll() {
   renderStockList();
   renderShoppingList();
   renderPresetChips();
+  renderMasterFoodChips();
 }
 
 // 在庫・買い物操作
@@ -956,6 +1171,7 @@ async function addFridgeItem({
   }
 
   const parsedAmount = amountValue === "" ? "" : Number(amountValue);
+  const normalizedStorage = normalizeStorageCode(storage);
 
   state.fridgeItems.unshift({
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -964,7 +1180,7 @@ async function addFridgeItem({
     expiry: finalExpiry,
     isEstimated,
     jan,
-    storage: storage === "freezer" ? "freezer" : "fridge",
+    storage: normalizedStorage,
     category: category || "調味料・その他",
     amountValue: parsedAmount,
     amountUnit: amountUnit || ""
@@ -973,7 +1189,7 @@ async function addFridgeItem({
   recordFrequentItem(state, {
     name,
     expiry: finalExpiry,
-    storage,
+    storage: normalizedStorage,
     category,
     amountValue: parsedAmount,
     amountUnit
@@ -1019,16 +1235,18 @@ async function boughtToFridge(shoppingId) {
   if (!target) return;
   state.shoppingItems = state.shoppingItems.filter((s) => s.id !== shoppingId);
   const freq = state.frequentItems.find((f) => f.name === target.name);
+  const fromCsv = csvMasterItems.find((m) => m.name === target.name);
   saveState(state);
+
   await addFridgeItem({
     name: target.name,
     status: "plenty",
-    storage: freq?.storage || "fridge",
-    category: freq?.category || "調味料・その他",
-    amountValue: freq?.amountValue ?? "",
-    amountUnit: freq?.amountUnit || ""
+    storage: freq?.storage || fromCsv?.storage || "fridge",
+    category: freq?.category || fromCsv?.category || "調味料・その他",
+    amountValue: freq?.amountValue ?? fromCsv?.amountValue ?? "",
+    amountUnit: freq?.amountUnit || fromCsv?.amountUnit || ""
   });
-  showNotice(`「${target.name}」を冷蔵庫に追加しました！`);
+  showNotice(`「${target.name}」を在庫に追加しました！`);
 }
 
 async function deleteShoppingItem(shoppingId) {
@@ -1099,7 +1317,7 @@ document.getElementById("itemForm")?.addEventListener("submit", async (e) => {
   if (amountUnitInput) amountUnitInput.value = "";
 
   const keepAdding = document.getElementById("keepAddingInput")?.checked ?? false;
-  showNotice(`「${name}」を冷蔵庫に追加しました！`);
+  showNotice(`「${name}」を在庫に追加しました！`);
 
   if (keepAdding) {
     nameInput?.focus();
@@ -1125,7 +1343,7 @@ document.getElementById("shoppingForm")?.addEventListener("submit", async (e) =>
   await syncToCloud();
 });
 
-// バーコード読み取り（カメラ＋自前JANマスタ照合）
+// バーコード読み取り
 async function startBarcodeScanner() {
   const area = document.getElementById("barcodeArea");
   const video = document.getElementById("barcodeVideo");
@@ -1229,10 +1447,11 @@ return String(str)
 .replaceAll('"', "&quot;");
 }
 
-function initApp() {
+async function initApp() {
   applySettingsToUI();
   updateStatusText();
   renderAll();
+  await loadCsvMaster();
 }
 
 if (document.readyState === "loading") {
