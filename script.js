@@ -1206,6 +1206,16 @@ document.getElementById("deleteEditItemBtn")?.addEventListener("click", async ()
   closeEditModal();
 });
 
+async function toggleShoppingChecked(shoppingId) {
+  const state = getState();
+  const target = state.shoppingItems.find((s) => s.id === shoppingId);
+  if (!target) return;
+  target.checked = !Boolean(target.checked);
+  saveState(state);
+  renderShoppingList();
+  await syncToCloud();
+}
+
 function renderShoppingList() {
   const container = document.getElementById("shoppingList");
   if (!container) return;
@@ -1218,10 +1228,17 @@ function renderShoppingList() {
 
   container.innerHTML = "";
   shoppingItems.forEach((item) => {
+    const isChecked = Boolean(item.checked);
     const card = document.createElement("div");
-    card.className = "item-card";
+    card.className = `item-card${isChecked ? " checked-shopping" : ""}`;
     card.innerHTML = `
-      <div class="item-info">
+      <div class="shopping-item-left">
+        <input
+          type="checkbox"
+          class="shopping-checkbox"
+          ${isChecked ? "checked" : ""}
+          aria-label="${escapeHtml(item.name)}をカゴに入れた"
+        />
         <span class="item-title">${escapeHtml(item.name)}</span>
       </div>
       <div class="item-actions">
@@ -1229,6 +1246,7 @@ function renderShoppingList() {
         <button class="mini-btn del" type="button">削除</button>
       </div>
     `;
+    card.querySelector(".shopping-checkbox").addEventListener("change", () => toggleShoppingChecked(item.id));
     card.querySelector(".done").addEventListener("click", () => boughtToFridge(item.id));
     card.querySelector(".del").addEventListener("click", () => deleteShoppingItem(item.id));
     container.appendChild(card);
@@ -1456,22 +1474,6 @@ document.getElementById("itemForm")?.addEventListener("submit", async (e) => {
   } else {
     switchView("viewHome");
   }
-});
-
-document.getElementById("shoppingForm")?.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const input = document.getElementById("shoppingInput");
-  const name = input?.value.trim() || "";
-  if (!name) return;
-  const state = getState();
-  state.shoppingItems.unshift({
-    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    name
-  });
-  saveState(state);
-  if (input) input.value = "";
-  renderAll();
-  await syncToCloud();
 });
 
 async function startBarcodeScanner() {

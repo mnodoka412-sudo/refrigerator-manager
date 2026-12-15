@@ -1030,3 +1030,29 @@ input, select, textarea {
 .modal-backdrop {
   z-index: 1000;
 }
+
+/* 買い物リストのチェックボックスと完了表示 */
+.shopping-item-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.shopping-checkbox {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--primary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.item-card.checked-shopping {
+  opacity: 0.58;
+  background: var(--accent-bg);
+}
+
+.item-card.checked-shopping .item-title {
+  text-decoration: line-through;
+  color: var(--muted);
+}
