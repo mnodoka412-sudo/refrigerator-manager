@@ -79,16 +79,32 @@ const DEFAULT_EXPIRY_DAYS = {
   "ヨーグルト": 10
 };
 
+function safeJsonParse(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (_) {
+    return fallback;
+  }
+}
+
+function formatLocalDateStr(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+  const d = String(dateObj.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 // データ読み書き
 function getState() {
   return {
-    fridgeItems: JSON.parse(localStorage.getItem("fridgeItems")) || [],
-    shoppingItems: JSON.parse(localStorage.getItem("shoppingItems")) || [],
-    customExpiryMaster: JSON.parse(localStorage.getItem("customExpiryMaster")) || {},
-    janMaster: JSON.parse(localStorage.getItem("janMaster")) || {},
+    fridgeItems: safeJsonParse("fridgeItems", []),
+    shoppingItems: safeJsonParse("shoppingItems", []),
+    customExpiryMaster: safeJsonParse("customExpiryMaster", {}),
+    janMaster: safeJsonParse("janMaster", {}),
     settings: {
       ...DEFAULT_SETTINGS,
-      ...(JSON.parse(localStorage.getItem("appSettings")) || {})
+      ...safeJsonParse("appSettings", {})
     }
   };
 }
@@ -98,10 +114,13 @@ function saveState(state) {
   localStorage.setItem("shoppingItems", JSON.stringify(state.shoppingItems || []));
   localStorage.setItem("customExpiryMaster", JSON.stringify(state.customExpiryMaster || {}));
   localStorage.setItem("janMaster", JSON.stringify(state.janMaster || {}));
-  localStorage.setItem("appSettings", JSON.stringify({
-    ...DEFAULT_SETTINGS,
-    ...(state.settings || {})
-  }));
+  localStorage.setItem(
+    "appSettings",
+    JSON.stringify({
+      ...DEFAULT_SETTINGS,
+      ...(state.settings || {})
+    })
+  );
 }
 
 async function syncToCloud() {
@@ -128,7 +147,10 @@ async function loadFromCloud(uid) {
         shoppingItems: data.shoppingItems || [],
         customExpiryMaster: data.customExpiryMaster || {},
         janMaster: data.janMaster || {},
-        settings: data.settings || DEFAULT_SETTINGS
+        settings: {
+          ...DEFAULT_SETTINGS,
+          ...(data.settings || {})
+        }
       });
       applySettingsToUI();
       renderAll();
@@ -156,6 +178,7 @@ const alertBanner = document.getElementById("alertBanner");
 const alertText = document.getElementById("alertText");
 
 function showNotice(msg) {
+  if (!alertText || !alertBanner) return;
   alertText.textContent = msg;
   alertBanner.style.display = "flex";
   clearTimeout(showNotice._timer);
@@ -166,18 +189,18 @@ function showNotice(msg) {
 
 // サイドバー開閉
 function openSidebar() {
-  sidebar.classList.add("active");
-  sidebarOverlay.classList.add("active");
+  sidebar?.classList.add("active");
+  sidebarOverlay?.classList.add("active");
 }
 
 function closeSidebar() {
-  sidebar.classList.remove("active");
-  sidebarOverlay.classList.remove("active");
+  sidebar?.classList.remove("active");
+  sidebarOverlay?.classList.remove("active");
 }
 
-openSidebarBtn.addEventListener("click", openSidebar);
-closeSidebarBtn.addEventListener("click", closeSidebar);
-sidebarOverlay.addEventListener("click", closeSidebar);
+openSidebarBtn?.addEventListener("click", openSidebar);
+closeSidebarBtn?.addEventListener("click", closeSidebar);
+sidebarOverlay?.addEventListener("click", closeSidebar);
 
 function switchView(targetId) {
   if (targetId !== "viewAdd") stopBarcodeScanner();
@@ -239,7 +262,11 @@ document.querySelectorAll(".mode-btn").forEach((btn) => {
     applySettingsToUI();
     renderStockList();
     await syncToCloud();
-    showNotice(nextMode === "shelf" ? "冷蔵庫の棚（段）表示に切り替えました。" : "リスト表示に切り替えました。");
+    showNotice(
+      nextMode === "shelf"
+        ? "冷蔵庫の棚（段）表示に切り替えました。"
+        : "リスト表示に切り替えました。"
+    );
   });
 });
 
@@ -262,7 +289,7 @@ document.querySelectorAll(".group-btn").forEach((btn) => {
   });
 });
 
-document.getElementById("notifyEnabledInput").addEventListener("change", async (e) => {
+document.getElementById("notifyEnabledInput")?.addEventListener("change", async (e) => {
   const enabled = e.target.checked;
   if (enabled && "Notification" in window && Notification.permission === "default") {
     try {
@@ -276,7 +303,7 @@ document.getElementById("notifyEnabledInput").addEventListener("change", async (
   showNotice(enabled ? "期限通知を有効にしました。" : "期限通知をオフにしました。");
 });
 
-document.getElementById("notifyDaysInput").addEventListener("change", async (e) => {
+document.getElementById("notifyDaysInput")?.addEventListener("change", async (e) => {
   const days = Number(e.target.value) || 3;
   const state = getState();
   state.settings.notifyDays = days;
@@ -286,7 +313,7 @@ document.getElementById("notifyDaysInput").addEventListener("change", async (e) 
   showNotice(`期限注意の対象を「${days}日前まで」に変更しました。`);
 });
 
-document.getElementById("testNotifyBtn").addEventListener("click", () => {
+document.getElementById("testNotifyBtn")?.addEventListener("click", () => {
   const { settings } = getState();
   if (!settings.notifyEnabled) {
     showNotice("先に「期限切れ・期限間近の通知を有効にする」をオンにしてください。");
@@ -394,33 +421,44 @@ window.addEventListener("offline", updateStatusText);
 // 日付・期限ヘルパー
 function calcAutoExpiry(name, customMaster) {
   const days = customMaster[name] ?? DEFAULT_EXPIRY_DAYS[name];
-  if (!days) return { dateStr: "", isEstimated: false };
+  if (days === undefined || days === null || days === "") {
+    return { dateStr: "", isEstimated: false };
+  }
   const d = new Date();
   d.setDate(d.getDate() + Number(days));
-  return { dateStr: d.toISOString().slice(0, 10), isEstimated: true };
+  return { dateStr: formatLocalDateStr(d), isEstimated: true };
 }
 
 function getDaysUntil(dateStr) {
   if (!dateStr) return null;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const target = new Date(dateStr + "T00:00:00");
+  const target = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(target.getTime())) return null;
   return Math.round((target - today) / (1000 * 60 * 60 * 24));
 }
 
 function formatExpiryLabel(item, thresholdDays = 3) {
   if (!item.expiry) return { text: "期限未設定", cls: "badge-expiry-ok", days: null };
   const days = getDaysUntil(item.expiry);
+  if (days === null) return { text: "期限未設定", cls: "badge-expiry-ok", days: null };
   const prefix = item.isEstimated ? "目安 " : "";
-  if (days < 0) return { text: `${prefix}${Math.abs(days)}日超過 (${item.expiry})`, cls: "badge-expiry-danger", days };
-  if (days === 0) return { text: `${prefix}今日まで (${item.expiry})`, cls: "badge-expiry-danger", days };
-  if (days <= thresholdDays) return { text: `${prefix}あと${days}日 (${item.expiry})`, cls: "badge-expiry-warn", days };
+  if (days < 0) {
+    return { text: `${prefix}${Math.abs(days)}日超過 (${item.expiry})`, cls: "badge-expiry-danger", days };
+  }
+  if (days === 0) {
+    return { text: `${prefix}今日まで (${item.expiry})`, cls: "badge-expiry-danger", days };
+  }
+  if (days <= thresholdDays) {
+    return { text: `${prefix}あと${days}日 (${item.expiry})`, cls: "badge-expiry-warn", days };
+  }
   return { text: `${prefix}あと${days}日 (${item.expiry})`, cls: "badge-expiry-ok", days };
 }
 
 // 描画処理
 function renderExpiringHome() {
   const container = document.getElementById("expiringList");
+  if (!container) return;
   const { fridgeItems, settings } = getState();
   const threshold = Number(settings.notifyDays) || 3;
 
@@ -525,6 +563,7 @@ function buildStockGroups(items, groupBy, threshold) {
 
 function renderStockList() {
   const container = document.getElementById("stockList");
+  if (!container) return;
   const { fridgeItems, settings } = getState();
   const threshold = Number(settings.notifyDays) || 3;
   const viewMode = settings.stockViewMode === "shelf" ? "shelf" : "list";
@@ -569,14 +608,21 @@ function renderStockList() {
       group.items.forEach((item) => {
         const info = formatExpiryLabel(item, threshold);
         const amountText = formatAmountLabel(item);
-        const urgencyClass = info.days !== null && info.days <= 0 ? "urgent" : info.days !== null && info.days <= threshold ? "soon" : "";
+        const urgencyClass =
+          info.days !== null && info.days <= 0
+            ? "urgent"
+            : info.days !== null && info.days <= threshold
+            ? "soon"
+            : "";
         const slot = document.createElement("div");
         slot.className = `shelf-item ${urgencyClass}`;
         slot.innerHTML = `
           <div class="shelf-item-name">${escapeHtml(item.name)}</div>
           <span class="badge ${info.cls}">${info.text}</span>
           <span class="badge ${item.status === "low" ? "badge-low" : "badge-plenty"}">
-            ${item.status === "low" ? "残りわずか" : "十分ある"}${amountText ? ` (${escapeHtml(amountText)})` : ""}
+            ${item.status === "low" ? "残りわずか" : "十分ある"}${
+              amountText ? ` (${escapeHtml(amountText)})` : ""
+            }
           </span>
           <div class="shelf-item-actions">
             <button class="mini-btn edit-item" type="button" title="編集">編集</button>
@@ -613,7 +659,13 @@ function renderStockList() {
       const amountText = formatAmountLabel(item);
       const storageText = getStorageLabel(item.storage);
       const card = document.createElement("div");
-      card.className = `item-card ${info.days !== null && info.days <= 0 ? "urgent" : info.days !== null && info.days <= threshold ? "soon" : ""}`;
+      card.className = `item-card ${
+        info.days !== null && info.days <= 0
+          ? "urgent"
+          : info.days !== null && info.days <= threshold
+          ? "soon"
+          : ""
+      }`;
       card.innerHTML = `
         <div class="item-info">
           <span class="item-title">${escapeHtml(item.name)}</span>
@@ -654,7 +706,9 @@ function openEditModal(id) {
   document.getElementById("editItemStatus").value = item.status === "low" ? "low" : "plenty";
   document.getElementById("editItemExpiry").value = item.expiry || "";
   document.getElementById("editItemAmountValue").value =
-    item.amountValue !== "" && item.amountValue !== undefined && item.amountValue !== null ? item.amountValue : "";
+    item.amountValue !== "" && item.amountValue !== undefined && item.amountValue !== null
+      ? item.amountValue
+      : "";
   document.getElementById("editItemAmountUnit").value = item.amountUnit || "";
 
   document.getElementById("editModal").style.display = "flex";
@@ -735,6 +789,7 @@ document.getElementById("deleteEditItemBtn")?.addEventListener("click", async ()
 
 function renderShoppingList() {
   const container = document.getElementById("shoppingList");
+  if (!container) return;
   const { shoppingItems } = getState();
 
   if (shoppingItems.length === 0) {
@@ -763,8 +818,12 @@ function renderShoppingList() {
 
 function renderPresetChips() {
   const container = document.getElementById("presetChips");
+  if (!container) return;
   const { customExpiryMaster } = getState();
-  const names = Array.from(new Set([...Object.keys(DEFAULT_EXPIRY_DAYS), ...Object.keys(customExpiryMaster)])).slice(0, 12);
+  const names = Array.from(
+    new Set([...Object.keys(DEFAULT_EXPIRY_DAYS), ...Object.keys(customExpiryMaster)])
+  ).slice(0, 12);
+
   container.innerHTML = "";
   names.forEach((name) => {
     const btn = document.createElement("button");
@@ -772,7 +831,8 @@ function renderPresetChips() {
     btn.className = "preset-chip";
     btn.textContent = name;
     btn.addEventListener("click", () => {
-      document.getElementById("itemName").value = name;
+      const itemNameInput = document.getElementById("itemName");
+      if (itemNameInput) itemNameInput.value = name;
     });
     container.appendChild(btn);
   });
@@ -816,7 +876,7 @@ async function addFridgeItem({
   }
 
   state.fridgeItems.unshift({
-    id: Date.now().toString(),
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     name,
     status,
     expiry: finalExpiry,
@@ -848,7 +908,10 @@ async function moveItemToShopping(id, removeFromFridge = false) {
   const target = state.fridgeItems.find((i) => i.id === id);
   if (!target) return;
   if (!state.shoppingItems.some((s) => s.name === target.name)) {
-    state.shoppingItems.unshift({ id: Date.now().toString(), name: target.name });
+    state.shoppingItems.unshift({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      name: target.name
+    });
   }
   if (removeFromFridge) {
     state.fridgeItems = state.fridgeItems.filter((i) => i.id !== id);
@@ -878,18 +941,19 @@ async function deleteShoppingItem(shoppingId) {
 }
 
 // ホームからの画面遷移
-document.getElementById("homeBarcodeBtn").addEventListener("click", () => {
+document.getElementById("homeBarcodeBtn")?.addEventListener("click", () => {
   switchView("viewAdd");
   startBarcodeScanner();
 });
 
-document.getElementById("homeManualBtn").addEventListener("click", () => {
+document.getElementById("homeManualBtn")?.addEventListener("click", () => {
   switchView("viewAdd");
-  document.getElementById("barcodeArea").style.display = "none";
-  document.getElementById("itemName").focus();
+  const barcodeArea = document.getElementById("barcodeArea");
+  if (barcodeArea) barcodeArea.style.display = "none";
+  document.getElementById("itemName")?.focus();
 });
 
-document.getElementById("goStockFromHomeBtn").addEventListener("click", () => {
+document.getElementById("goStockFromHomeBtn")?.addEventListener("click", () => {
   switchView("viewStock");
 });
 
@@ -904,7 +968,7 @@ document.querySelectorAll(".pill").forEach((pill) => {
 });
 
 // 手動追加フォーム送信
-document.getElementById("itemForm").addEventListener("submit", async (e) => {
+document.getElementById("itemForm")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   const nameInput = document.getElementById("itemName");
   const statusInput = document.getElementById("itemStatus");
@@ -915,23 +979,23 @@ document.getElementById("itemForm").addEventListener("submit", async (e) => {
   const amountValueInput = document.getElementById("itemAmountValue");
   const amountUnitInput = document.getElementById("itemAmountUnit");
 
-  const name = nameInput.value.trim();
+  const name = nameInput?.value.trim() || "";
   if (!name) return;
 
   await addFridgeItem({
     name,
-    status: statusInput.value,
-    expiry: expiryInput.value,
-    jan: janInput.value.trim(),
+    status: statusInput ? statusInput.value : "plenty",
+    expiry: expiryInput ? expiryInput.value : "",
+    jan: janInput ? janInput.value.trim() : "",
     storage: storageInput ? storageInput.value : "fridge",
     category: categoryInput ? categoryInput.value : "調味料・その他",
     amountValue: amountValueInput ? amountValueInput.value.trim() : "",
     amountUnit: amountUnitInput ? amountUnitInput.value : ""
   });
 
-  nameInput.value = "";
-  expiryInput.value = "";
-  janInput.value = "";
+  if (nameInput) nameInput.value = "";
+  if (expiryInput) expiryInput.value = "";
+  if (janInput) janInput.value = "";
   if (amountValueInput) amountValueInput.value = "";
   if (amountUnitInput) amountUnitInput.value = "";
 
@@ -939,22 +1003,25 @@ document.getElementById("itemForm").addEventListener("submit", async (e) => {
   showNotice(`「${name}」を冷蔵庫に追加しました！`);
 
   if (keepAdding) {
-    nameInput.focus();
+    nameInput?.focus();
   } else {
     switchView("viewHome");
   }
 });
 
 // 買い物リスト追加フォーム
-document.getElementById("shoppingForm").addEventListener("submit", async (e) => {
+document.getElementById("shoppingForm")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   const input = document.getElementById("shoppingInput");
-  const name = input.value.trim();
+  const name = input?.value.trim() || "";
   if (!name) return;
   const state = getState();
-  state.shoppingItems.unshift({ id: Date.now().toString(), name });
+  state.shoppingItems.unshift({
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    name
+  });
   saveState(state);
-  input.value = "";
+  if (input) input.value = "";
   renderAll();
   await syncToCloud();
 });
@@ -964,6 +1031,7 @@ async function startBarcodeScanner() {
   const area = document.getElementById("barcodeArea");
   const video = document.getElementById("barcodeVideo");
   const status = document.getElementById("barcodeStatus");
+  if (!area || !video || !status) return;
   area.style.display = "block";
 
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -979,7 +1047,9 @@ async function startBarcodeScanner() {
     await video.play();
 
     if ("BarcodeDetector" in window) {
-      const detector = new window.BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e"] });
+      const detector = new window.BarcodeDetector({
+        formats: ["ean_13", "ean_8", "upc_a", "upc_e"]
+      });
       status.textContent = "バーコードをカメラに向けてください...";
       barcodeTimer = setInterval(async () => {
         try {
@@ -990,11 +1060,13 @@ async function startBarcodeScanner() {
         } catch (_) {}
       }, 450);
     } else {
-      status.textContent = "このブラウザは自動バーコード検出に未対応のため、下のJANコード欄に入力してください。";
+      status.textContent =
+        "このブラウザは自動バーコード検出に未対応のため、下のJANコード欄に入力してください。";
     }
   } catch (err) {
     console.warn(err);
-    status.textContent = "カメラを起動できませんでした（権限確認またはJANコード手入力をご利用ください）。";
+    status.textContent =
+      "カメラを起動できませんでした（権限確認またはJANコード手入力をご利用ください）。";
   }
 }
 
@@ -1014,27 +1086,38 @@ function handleDetectedJan(jan) {
   if (!cleanJan) return;
   stopBarcodeScanner();
   const { janMaster } = getState();
-  document.getElementById("itemJan").value = cleanJan;
-  document.getElementById("manualJanInput").value = cleanJan;
+  const itemJanEl = document.getElementById("itemJan");
+  const manualJanEl = document.getElementById("manualJanInput");
   const nameInput = document.getElementById("itemName");
+  const statusEl = document.getElementById("barcodeStatus");
+
+  if (itemJanEl) itemJanEl.value = cleanJan;
+  if (manualJanEl) manualJanEl.value = cleanJan;
 
   if (janMaster[cleanJan]) {
-    nameInput.value = janMaster[cleanJan];
-    document.getElementById("barcodeStatus").textContent = `登録済み商品「${janMaster[cleanJan]}」を検出しました！`;
+    if (nameInput) nameInput.value = janMaster[cleanJan];
+    if (statusEl) {
+      statusEl.textContent = `登録済み商品「${janMaster[cleanJan]}」を検出しました！`;
+    }
   } else {
-    nameInput.value = "";
-    nameInput.focus();
-    document.getElementById("barcodeStatus").textContent = `未登録コード (${cleanJan}) です。下の商品名を入力して登録してください。`;
+    if (nameInput) {
+      nameInput.value = "";
+      nameInput.focus();
+    }
+    if (statusEl) {
+      statusEl.textContent = `未登録コード (${cleanJan}) です。下の商品名を入力して登録してください。`;
+    }
   }
 }
 
-document.getElementById("closeBarcodeBtn").addEventListener("click", () => {
+document.getElementById("closeBarcodeBtn")?.addEventListener("click", () => {
   stopBarcodeScanner();
-  document.getElementById("barcodeArea").style.display = "none";
+  const area = document.getElementById("barcodeArea");
+  if (area) area.style.display = "none";
 });
 
-document.getElementById("lookupJanBtn").addEventListener("click", () => {
-  const jan = document.getElementById("manualJanInput").value.trim();
+document.getElementById("lookupJanBtn")?.addEventListener("click", () => {
+  const jan = document.getElementById("manualJanInput")?.value.trim() || "";
   if (!jan) return;
   handleDetectedJan(jan);
 });
@@ -1047,6 +1130,14 @@ return String(str)
 .replaceAll('"', "&quot;");
 }
 
-applySettingsToUI();
-updateStatusText();
-renderAll();
+function initApp() {
+  applySettingsToUI();
+  updateStatusText();
+  renderAll();
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initApp);
+} else {
+  initApp();
+}

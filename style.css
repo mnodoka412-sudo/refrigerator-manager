@@ -46,6 +46,16 @@ body {
   display: flex;
   justify-content: center;
   transition: background-color 0.2s ease, color 0.2s ease;
+
+  /* タップ時のダブルタップズームや反応遅延を軽減 */
+body, button, .shelf-card {
+  touch-action: manipulation;
+}
+
+/* スマホの入力欄タップによる自動ズーム防止（16px以上がポイント） */
+input, select, textarea {
+  font-size: 16px;
+}
 }
 
 .app-shell {
@@ -940,4 +950,43 @@ body {
   background: #fef2f2;
   border-color: #fecaca;
   color: #b91c1c;
+}
+
+/* 棚表示のカード一覧グリッド */
+.shelf-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+/* 食品カード本体 */
+.shelf-card {
+  background-color: #ffffff;
+  border: 1px solid #e0e6ed;
+  border-radius: 10px;
+  padding: 12px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.shelf-card:active {
+  transform: scale(0.98);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.shelf-card-name {
+  font-weight: bold;
+  font-size: 1rem;
+  color: #2c3e50;
+  word-break: break-word;
+}
+
+.shelf-card-meta {
+  font-size: 0.82rem;
+  color: #666;
 }
